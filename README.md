@@ -688,11 +688,11 @@ Le rapport est réparti équitablement entre les 3 membres. Chacun rédige ses c
 
 ## 👥 Équipe
 
-| Étudiant | Rôle | 
+| Étudiant | Rôle |  |
 |---|---|---|
-| **Abdoune Khadija** | Frontend & Expérience client |
-| **Iraoui Ibtissam** | Base de données & Dashboard Admin |
-| **Laila ait ali** | Intégration WhatsApp, Ollama & Workflows n8n |
+| **Abdoune Khadija** | Frontend & Expérience client |  |
+| **Iraoui Ibtissam** | Base de données & Dashboard Admin |  |
+| **Étudiant C** | Intégration WhatsApp, Ollama & Workflows n8n |  |
 
 ---
 
