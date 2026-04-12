@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MAISON NOVA — Admin Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --bg:#0B0B10; --surface:#141420; --surface2:#1C1C2E; --border:rgba(255,255,255,0.06);
+    --accent:#FF6B35; --accent2:#6C5CE7; --green:#00D68F; --gold:#FFCE54; --red:#FF4757;
+    --blue:#3B82F6; --text:#F0F0F5; --text-muted:#8888A0; --radius:14px;
+    --transition:0.3s cubic-bezier(0.4,0,0.2,1);
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;display:flex;}
+  body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(rgba(108,92,231,0.02) 1px,transparent 1px),linear-gradient(90deg,rgba(108,92,231,0.02) 1px,transparent 1px);background-size:50px 50px;pointer-events:none;}
+  ::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--accent);border-radius:3px}
+
+  /* SIDEBAR */
+  .sidebar{width:260px;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;z-index:50;transition:transform var(--transition);}
+  .sidebar-header{padding:24px 20px;border-bottom:1px solid var(--border);}
+  .sidebar-logo{font-family:'Playfair Display',serif;font-size:1.4rem;font-weight:700;color:var(--accent);margin-bottom:2px;}
+  .sidebar-logo span{color:var(--text);font-weight:400;}
+  .sidebar-sub{font-size:0.7rem;color:var(--text-muted);letter-spacing:0.1em;text-transform:uppercase;}
+  .sidebar-nav{flex:1;padding:16px 12px;overflow-y:auto;}
+  .nav-section{font-size:0.65rem;color:var(--text-muted);letter-spacing:0.15em;text-transform:uppercase;padding:16px 12px 8px;font-weight:600;}
+  .nav-item{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:10px;cursor:pointer;font-size:0.88rem;font-weight:500;color:var(--text-muted);transition:all var(--transition);margin-bottom:2px;}
+  .nav-item:hover{background:rgba(255,255,255,0.04);color:var(--text);}
+  .nav-item.active{background:linear-gradient(135deg,rgba(255,107,53,0.12),rgba(108,92,231,0.08));color:var(--accent);border:1px solid rgba(255,107,53,0.15);}
+  .nav-icon{font-size:1.1rem;width:24px;text-align:center;}
+  .nav-badge{margin-left:auto;background:var(--red);color:#fff;font-size:0.6rem;font-weight:700;padding:2px 7px;border-radius:10px;min-width:20px;text-align:center;}
+  .sidebar-footer{padding:16px 20px;border-top:1px solid var(--border);font-size:0.75rem;color:var(--text-muted);}
+  .sidebar-footer a{color:var(--accent);text-decoration:none;}
+
+  /* MAIN */
+  .main-content{flex:1;margin-left:260px;min-height:100vh;}
+  .topbar{height:64px;background:rgba(11,11,16,0.8);backdrop-filter:blur(20px);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 32px;position:sticky;top:0;z-index:40;}
+  .topbar-title{font-size:1.15rem;font-weight:600;}
+  .topbar-actions{display:flex;align-items:center;gap:12px;}
+  .topbar-btn{width:38px;height:38px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:1rem;transition:all var(--transition);position:relative;}
+  .topbar-btn:hover{border-color:var(--accent);color:var(--accent);}
+  .topbar-btn .notif-dot{position:absolute;top:6px;right:6px;width:7px;height:7px;background:var(--red);border-radius:50%;border:2px solid var(--bg);}
+  .topbar-search{display:flex;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:6px 14px;gap:8px;width:280px;transition:border-color var(--transition);}
+  .topbar-search:focus-within{border-color:var(--accent);}
+  .topbar-search input{background:none;border:none;outline:none;color:var(--text);font-size:0.85rem;flex:1;}
+  .topbar-search input::placeholder{color:var(--text-muted);}
+
+  .page-content{padding:28px 32px;}
+
+  /* STATS */
+  .stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px;}
+  .stat-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px;position:relative;overflow:hidden;transition:all var(--transition);}
+  .stat-card:hover{border-color:rgba(255,255,255,0.12);transform:translateY(-2px);}
+  .stat-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;}
+  .stat-card.orange::before{background:linear-gradient(90deg,var(--accent),transparent)}
+  .stat-card.green::before{background:linear-gradient(90deg,var(--green),transparent)}
+  .stat-card.blue::before{background:linear-gradient(90deg,var(--blue),transparent)}
+  .stat-card.purple::before{background:linear-gradient(90deg,var(--accent2),transparent)}
+  .stat-card.gold::before{background:linear-gradient(90deg,var(--gold),transparent)}
+  .stat-card.red::before{background:linear-gradient(90deg,var(--red),transparent)}
+  .stat-icon{font-size:1.5rem;margin-bottom:10px;}
+  .stat-label{font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.1em;margin-bottom:6px;font-weight:500;}
+  .stat-value{font-size:1.8rem;font-weight:700;line-height:1;}
+  .stat-change{font-size:0.72rem;margin-top:6px;display:flex;align-items:center;gap:4px;}
+  .stat-change.up{color:var(--green);}
+  .stat-change.down{color:var(--red);}
+
+  /* TABS */
+  .tab-bar{display:flex;gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:4px;margin-bottom:24px;width:fit-content;}
+  .tab-btn{padding:9px 20px;border-radius:9px;border:none;background:none;color:var(--text-muted);font-size:0.82rem;font-weight:500;cursor:pointer;transition:all var(--transition);}
+  .tab-btn.active{background:var(--accent);color:#fff;box-shadow:0 4px 15px rgba(255,107,53,0.3);}
+  .tab-btn:hover:not(.active){color:var(--text);background:var(--surface2);}
+
+  /* PANELS */
+  .panel{display:none;}
+  .panel.active{display:block;}
+
+  /* TABLE */
+  .table-wrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;}
+  .table-header{padding:18px 24px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;}
+  .table-header h3{font-size:1rem;font-weight:600;}
+  .table-actions{display:flex;gap:8px;}
+  .btn-action{padding:8px 16px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text-muted);font-size:0.8rem;font-weight:500;cursor:pointer;transition:all var(--transition);display:flex;align-items:center;gap:6px;}
+  .btn-action:hover{border-color:var(--accent);color:var(--accent);}
+  .btn-action.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border:none;}
+  .btn-action.primary:hover{transform:translateY(-1px);box-shadow:0 6px 20px rgba(255,107,53,0.3);}
+  table{width:100%;border-collapse:collapse;}
+  thead th{padding:12px 20px;text-align:left;font-size:0.68rem;text-transform:uppercase;letter-spacing:0.12em;color:var(--text-muted);border-bottom:1px solid var(--border);background:rgba(20,20,32,0.5);font-weight:600;}
+  tbody tr{border-bottom:1px solid rgba(255,255,255,0.03);transition:background var(--transition);}
+  tbody tr:hover{background:rgba(255,107,53,0.03);}
+  tbody td{padding:14px 20px;font-size:0.85rem;vertical-align:middle;}
+  .id-badge{font-family:monospace;font-size:0.75rem;color:var(--accent2);background:rgba(108,92,231,0.1);padding:3px 8px;border-radius:5px;}
+  .status-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:20px;font-size:0.72rem;font-weight:600;}
+  .status-badge.ok{background:rgba(0,214,143,0.1);color:var(--green);}
+  .status-badge.low{background:rgba(255,206,84,0.1);color:var(--gold);}
+  .status-badge.out{background:rgba(255,71,87,0.1);color:var(--red);}
+  .status-badge.pending{background:rgba(59,130,246,0.1);color:var(--blue);}
+  .status-badge.shipped{background:rgba(108,92,231,0.1);color:var(--accent2);}
+  .status-badge.delivered{background:rgba(0,214,143,0.1);color:var(--green);}
+  .status-badge.cancelled{background:rgba(255,71,87,0.1);color:var(--red);}
+  .status-badge.paid{background:rgba(0,214,143,0.1);color:var(--green);}
+  .status-badge.refunded{background:rgba(255,206,84,0.1);color:var(--gold);}
+  .status-badge.failed{background:rgba(255,71,87,0.1);color:var(--red);}
+  .status-dot{width:6px;height:6px;border-radius:50%;background:currentColor;}
+  .price-cell{font-family:monospace;font-weight:600;}
+  .action-btns{display:flex;gap:5px;}
+  .btn-sm{width:30px;height:30px;border-radius:7px;border:1px solid var(--border);background:var(--surface2);color:var(--text-muted);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:0.85rem;transition:all var(--transition);}
+  .btn-sm:hover{border-color:var(--accent);color:var(--accent);background:rgba(255,107,53,0.08);}
+  .btn-sm.danger:hover{border-color:var(--red);color:var(--red);background:rgba(255,71,87,0.08);}
+  .btn-sm.success:hover{border-color:var(--green);color:var(--green);background:rgba(0,214,143,0.08);}
+
+  /* MODAL */
+  .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(6px);z-index:200;display:none;align-items:center;justify-content:center;}
+  .modal-overlay.open{display:flex;}
+  .modal{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);width:520px;max-width:95vw;max-height:90vh;overflow-y:auto;padding:28px;position:relative;animation:modalIn 0.3s ease;}
+  @keyframes modalIn{from{opacity:0;transform:translateY(16px) scale(0.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+  .modal-close{position:absolute;top:16px;right:16px;width:32px;height:32px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text-muted);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all var(--transition);}
+  .modal-close:hover{background:var(--red);color:#fff;border-color:var(--red);}
+  .modal h3{font-size:1.15rem;font-weight:600;margin-bottom:4px;}
+  .modal .modal-sub{font-size:0.75rem;color:var(--text-muted);margin-bottom:20px;}
+  .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+  .form-group{display:flex;flex-direction:column;gap:5px;}
+  .form-group.full{grid-column:1/-1;}
+  .form-group label{font-size:0.7rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;font-weight:500;}
+  .form-group input,.form-group select,.form-group textarea{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 13px;color:var(--text);font-size:0.85rem;font-family:'Inter',sans-serif;outline:none;transition:border-color var(--transition),box-shadow var(--transition);}
+  .form-group input:focus,.form-group select:focus,.form-group textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(255,107,53,0.1);}
+  .form-group textarea{resize:vertical;min-height:70px;}
+  .form-group select option{background:var(--surface2);}
+  .modal-actions{display:flex;gap:10px;margin-top:20px;}
+  .btn-modal{flex:1;padding:12px;border-radius:8px;border:none;font-size:0.88rem;font-weight:600;cursor:pointer;transition:all var(--transition);}
+  .btn-modal.cancel{background:var(--surface2);color:var(--text-muted);border:1px solid var(--border);}
+  .btn-modal.cancel:hover{color:var(--text);border-color:var(--text-muted);}
+  .btn-modal.save{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;}
+  .btn-modal.save:hover{transform:translateY(-1px);box-shadow:0 6px 20px rgba(255,107,53,0.3);}
+  .btn-modal.danger{background:var(--red);color:#fff;}
+
+  /* TOAST */
+  .toast{position:fixed;top:80px;right:24px;background:var(--surface);border:1px solid var(--accent);border-radius:10px;padding:14px 24px;font-size:0.85rem;font-weight:500;opacity:0;transform:translateX(40px);transition:all 0.4s ease;z-index:500;pointer-events:none;box-shadow:0 8px 30px rgba(0,0,0,0.4);display:flex;align-items:center;gap:8px;}
+  .toast.show{opacity:1;transform:translateX(0);}
+
+  /* CHART PLACEHOLDER */
+  .chart-wrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:24px;margin-bottom:24px;}
+  .chart-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;}
+  .chart-header h3{font-size:0.95rem;font-weight:600;}
+  .chart-bars{display:flex;align-items:end;gap:8px;height:160px;padding-top:10px;}
+  .chart-bar-group{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;}
+  .chart-bar{width:100%;border-radius:6px 6px 0 0;transition:height 1s ease;min-height:4px;}
+  .chart-bar.orange{background:linear-gradient(to top,var(--accent),rgba(255,107,53,0.4));}
+  .chart-bar.purple{background:linear-gradient(to top,var(--accent2),rgba(108,92,231,0.4));}
+  .chart-bar.green{background:linear-gradient(to top,var(--green),rgba(0,214,143,0.4));}
+  .chart-bar-label{font-size:0.65rem;color:var(--text-muted);}
+  .two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:24px;}
+
+  /* RESPONSIVE */
+  @media(max-width:1024px){
+    .sidebar{transform:translateX(-100%);}
+    .sidebar.open{transform:translateX(0);}
+    .main-content{margin-left:0;}
+    .stats-grid{grid-template-columns:repeat(2,1fr);}
+    .two-col{grid-template-columns:1fr;}
+  }
+  @media(max-width:640px){
+    .stats-grid{grid-template-columns:1fr;}
+    .topbar{padding:0 16px;}
+    .page-content{padding:16px;}
+    .tab-bar{width:100%;overflow-x:auto;}
+  }
+</style>
+</head>
+<body>
+
+<!-- SIDEBAR -->
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-header">
+    <div class="sidebar-logo">MAISON <span>NOVA</span></div>
+    <div class="sidebar-sub">Administration</div>
+  </div>
+  <nav class="sidebar-nav">
+    <div class="nav-section">Principal</div>
+    <div class="nav-item active" onclick="switchPage('dashboard')"><span class="nav-icon">📊</span> Tableau de bord</div>
+    <div class="nav-item" onclick="switchPage('products')"><span class="nav-icon">📦</span> Produits<span class="nav-badge" id="nav-products-count">12</span></div>
+    <div class="nav-item" onclick="switchPage('stock')"><span class="nav-icon">🏭</span> Stock<span class="nav-badge" style="background:var(--gold);color:#000" id="nav-stock-alert">3</span></div>
+    <div class="nav-section">Commerce</div>
+    <div class="nav-item" onclick="switchPage('orders')"><span class="nav-icon">🛒</span> Commandes<span class="nav-badge" id="nav-orders-count">8</span></div>
+    <div class="nav-item" onclick="switchPage('delivery')"><span class="nav-icon">🚚</span> Livraison</div>
+    <div class="nav-item" onclick="switchPage('payments')"><span class="nav-icon">💳</span> Paiements</div>
+    <div class="nav-section">Système</div>
+    <div class="nav-item" onclick="switchPage('agent')"><span class="nav-icon">🤖</span> Agent IA<span class="nav-badge" style="background:var(--accent2)" id="nav-agent-count">0</span></div>
+    <div class="nav-item" onclick="switchPage('settings')"><span class="nav-icon">⚙️</span> Paramètres</div>
+  </nav>
+  <div class="sidebar-footer">
+    <a href="orderflow-shop (2).html">← Retour à la boutique</a>
+  </div>
+</aside>
+
+<!-- MAIN -->
+<div class="main-content">
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div style="display:flex;align-items:center;gap:12px">
+      <button class="topbar-btn" onclick="document.getElementById('sidebar').classList.toggle('open')" style="display:none" id="menu-btn">☰</button>
+      <div class="topbar-title" id="page-title">Tableau de bord</div>
+    </div>
+    <div class="topbar-actions">
+      <div class="topbar-search"><span>🔍</span><input type="text" placeholder="Rechercher..." id="global-search"></div>
+      <button class="topbar-btn">🔔<span class="notif-dot"></span></button>
+      <button class="topbar-btn" title="Admin">👤</button>
+    </div>
+  </div>
+
+  <div class="page-content">
+
+    <!-- ========== DASHBOARD ========== -->
+    <div class="panel active" id="panel-dashboard">
+      <div class="stats-grid" id="stats-grid">
+        <div class="stat-card orange"><div class="stat-icon">📦</div><div class="stat-label">Total Produits</div><div class="stat-value" id="s-products">12</div><div class="stat-change up">↑ 2 ce mois</div></div>
+        <div class="stat-card green"><div class="stat-icon">💰</div><div class="stat-label">Revenus (mois)</div><div class="stat-value" id="s-revenue">24,500 MAD</div><div class="stat-change up">↑ 12%</div></div>
+        <div class="stat-card blue"><div class="stat-icon">🛒</div><div class="stat-label">Commandes</div><div class="stat-value" id="s-orders">48</div><div class="stat-change up">↑ 8 cette semaine</div></div>
+        <div class="stat-card purple"><div class="stat-icon">🚚</div><div class="stat-label">Livraisons en cours</div><div class="stat-value" id="s-deliveries">15</div><div class="stat-change down">↓ 3 à expédier</div></div>
+      </div>
+
+      <div class="two-col">
+        <div class="chart-wrap">
+          <div class="chart-header"><h3>📈 Ventes (7 jours)</h3></div>
+          <div class="chart-bars" id="sales-chart"></div>
+        </div>
+        <div class="chart-wrap">
+          <div class="chart-header"><h3>📊 Stock par catégorie</h3></div>
+          <div class="chart-bars" id="stock-chart"></div>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <div class="table-header"><h3>🕐 Commandes récentes</h3></div>
+        <table>
+          <thead><tr><th>ID</th><th>Client</th><th>Total</th><th>Statut</th><th>Date</th></tr></thead>
+          <tbody id="recent-orders-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ========== PRODUCTS ========== -->
+    <div class="panel" id="panel-products">
+      <div class="table-wrap">
+        <div class="table-header">
+          <h3>📦 Gestion des Produits</h3>
+          <div class="table-actions">
+            <button class="btn-action" onclick="exportData('products')">📥 Exporter</button>
+            <button class="btn-action primary" onclick="openProductModal()">+ Nouveau Produit</button>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>ID</th><th>Image</th><th>Nom</th><th>Catégorie</th><th>Prix</th><th>Stock</th><th>Statut</th><th>Actions</th></tr></thead>
+          <tbody id="products-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ========== STOCK ========== -->
+    <div class="panel" id="panel-stock">
+      <div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:20px">
+        <div class="stat-card green"><div class="stat-icon">✅</div><div class="stat-label">En stock</div><div class="stat-value" id="stock-ok">0</div></div>
+        <div class="stat-card gold"><div class="stat-icon">⚠️</div><div class="stat-label">Stock faible</div><div class="stat-value" id="stock-low">0</div></div>
+        <div class="stat-card red"><div class="stat-icon">❌</div><div class="stat-label">Rupture</div><div class="stat-value" id="stock-out">0</div></div>
+      </div>
+      <div class="table-wrap">
+        <div class="table-header">
+          <h3>🏭 Gestion du Stock</h3>
+          <div class="table-actions">
+            <button class="btn-action" onclick="exportData('stock')">📥 Exporter</button>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>ID</th><th>Produit</th><th>Stock Actuel</th><th>Statut</th><th>Seuil Alerte</th><th>Ajuster</th></tr></thead>
+          <tbody id="stock-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ========== ORDERS ========== -->
+    <div class="panel" id="panel-orders">
+      <div class="tab-bar">
+        <button class="tab-btn active" onclick="filterOrders('all',this)">Toutes</button>
+        <button class="tab-btn" onclick="filterOrders('pending',this)">En attente</button>
+        <button class="tab-btn" onclick="filterOrders('confirmed',this)">Confirmées</button>
+        <button class="tab-btn" onclick="filterOrders('shipped',this)">Expédiées</button>
+        <button class="tab-btn" onclick="filterOrders('delivered',this)">Livrées</button>
+        <button class="tab-btn" onclick="filterOrders('cancelled',this)">Annulées</button>
+      </div>
+      <div class="table-wrap">
+        <div class="table-header"><h3>🛒 Commandes</h3><button class="btn-action" onclick="exportData('orders')">📥 Exporter</button></div>
+        <table>
+          <thead><tr><th>ID Commande</th><th>Client</th><th>Produits</th><th>Total</th><th>Paiement</th><th>Statut</th><th>Date</th><th>Actions</th></tr></thead>
+          <tbody id="orders-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ========== DELIVERY ========== -->
+    <div class="panel" id="panel-delivery">
+      <div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px">
+        <div class="stat-card blue"><div class="stat-icon">📋</div><div class="stat-label">À expédier</div><div class="stat-value" id="del-pending">0</div></div>
+        <div class="stat-card purple"><div class="stat-icon">🚚</div><div class="stat-label">En transit</div><div class="stat-value" id="del-transit">0</div></div>
+        <div class="stat-card green"><div class="stat-icon">✅</div><div class="stat-label">Livrées</div><div class="stat-value" id="del-done">0</div></div>
+        <div class="stat-card red"><div class="stat-icon">↩️</div><div class="stat-label">Retournées</div><div class="stat-value" id="del-returned">0</div></div>
+      </div>
+      <div class="table-wrap">
+        <div class="table-header"><h3>🚚 Suivi des Livraisons</h3></div>
+        <table>
+          <thead><tr><th>N° Suivi</th><th>Commande</th><th>Client</th><th>Ville</th><th>Transporteur</th><th>Statut</th><th>Date estimée</th><th>Actions</th></tr></thead>
+          <tbody id="delivery-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ========== PAYMENTS ========== -->
+    <div class="panel" id="panel-payments">
+      <div class="stats-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px">
+        <div class="stat-card green"><div class="stat-icon">✅</div><div class="stat-label">Payées</div><div class="stat-value" id="pay-paid">0 MAD</div></div>
+        <div class="stat-card blue"><div class="stat-icon">⏳</div><div class="stat-label">En attente</div><div class="stat-value" id="pay-pending">0 MAD</div></div>
+        <div class="stat-card gold"><div class="stat-icon">↩️</div><div class="stat-label">Remboursées</div><div class="stat-value" id="pay-refunded">0 MAD</div></div>
+        <div class="stat-card red"><div class="stat-icon">❌</div><div class="stat-label">Échouées</div><div class="stat-value" id="pay-failed">0 MAD</div></div>
+      </div>
+      <div class="table-wrap">
+        <div class="table-header"><h3>💳 Historique des Paiements</h3><button class="btn-action" onclick="exportData('payments')">📥 Exporter</button></div>
+        <table>
+          <thead><tr><th>ID Transaction</th><th>Commande</th><th>Client</th><th>Méthode</th><th>Montant</th><th>Statut</th><th>Date</th><th>Actions</th></tr></thead>
+          <tbody id="payments-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ========== SETTINGS ========== -->
+    <div class="panel" id="panel-settings">
+      <div class="table-wrap" style="max-width:700px">
+        <div class="table-header"><h3>⚙️ Paramètres</h3></div>
+        <div style="padding:24px">
+          <div class="form-grid">
+            <div class="form-group full"><label>URL Webhook n8n</label><input type="text" id="setting-webhook" value="https://your-n8n.domain.com/webhook/orderflow/new" placeholder="URL du webhook"></div>
+            <div class="form-group"><label>Devise</label><select id="setting-currency"><option>MAD</option><option>EUR</option><option>USD</option></select></div>
+            <div class="form-group"><label>Seuil alerte stock</label><input type="number" id="setting-threshold" value="5" min="1"></div>
+            <div class="form-group full"><label>Email notifications</label><input type="email" id="setting-email" placeholder="admin@maisonova.ma"></div>
+            <div class="form-group full"><label>Frais de livraison (MAD)</label><input type="number" id="setting-shipping" value="0" min="0"></div>
+          </div>
+          <button class="btn-action primary" style="margin-top:20px;width:100%;justify-content:center;padding:12px" onclick="saveSettings()">💾 Sauvegarder</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========== AGENT IA ========== -->
+    <div class="panel" id="panel-agent">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px">
+        <div class="stat-card purple"><div class="stat-icon">🤖</div><div class="stat-label">Agent Ollama</div><div class="stat-value" id="agent-status-text" style="font-size:1rem">Hors ligne</div></div>
+        <div class="stat-card blue"><div class="stat-icon">📋</div><div class="stat-label">Logs IA today</div><div class="stat-value" id="agent-logs-count">0</div></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px">
+        <button class="btn-action primary" onclick="agentStockAlert()" style="padding:14px;justify-content:center;font-size:0.9rem">📦 Analyser stock faible</button>
+        <button class="btn-action primary" onclick="agentDailyReport()" style="padding:14px;justify-content:center;font-size:0.9rem">📊 Rapport journalier</button>
+      </div>
+      <div class="table-wrap" style="margin-bottom:20px">
+        <div class="table-header"><h3>💬 Chat Agent IA</h3></div>
+        <div id="agent-chat" style="padding:16px;min-height:200px;max-height:350px;overflow-y:auto;display:flex;flex-direction:column;gap:10px"></div>
+        <div style="padding:12px 16px;border-top:1px solid var(--border);display:flex;gap:8px">
+          <input type="text" id="agent-input" placeholder="Ex: Quels produits sont en rupture ? Génère description pour P001..." style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-size:0.85rem;outline:none" onkeydown="if(event.key==='Enter')agentChat()">
+          <button class="btn-action primary" onclick="agentChat()" style="padding:10px 18px">Envoyer ➤</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <div class="table-header"><h3>📋 Historique des logs IA</h3></div>
+        <table><thead><tr><th>Action</th><th>Résultat</th><th>Date</th></tr></thead>
+        <tbody id="agent-logs-body"></tbody></table>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- PRODUCT MODAL -->
+<div class="modal-overlay" id="product-modal" onclick="if(event.target===this)closeProductModal()">
+  <div class="modal">
+    <button class="modal-close" onclick="closeProductModal()">✕</button>
+    <h3 id="product-modal-title">Nouveau Produit</h3>
+    <div class="modal-sub">Remplissez les informations du produit</div>
+    <div class="form-grid">
+      <div class="form-group"><label>Nom *</label><input type="text" id="pm-name" placeholder="Nom du produit"></div>
+      <div class="form-group"><label>Catégorie</label><select id="pm-category"><option>Décoration</option><option>Cuisine</option><option>Bien-être</option><option>Textile</option><option>Artisanat</option></select></div>
+      <div class="form-group"><label>Prix (MAD) *</label><input type="number" id="pm-price" placeholder="0" min="0"></div>
+      <div class="form-group"><label>Prix original (MAD)</label><input type="number" id="pm-original" placeholder="0" min="0"></div>
+      <div class="form-group"><label>Stock *</label><input type="number" id="pm-stock" placeholder="0" min="0"></div>
+      <div class="form-group"><label>Badge</label><input type="text" id="pm-badge" placeholder="Nouveau, Bestseller..."></div>
+      <div class="form-group full"><label>URL Image</label><input type="text" id="pm-img" placeholder="https://..."></div>
+      <div class="form-group full"><label>Description</label><textarea id="pm-desc" placeholder="Description du produit..."></textarea></div>
+    </div>
+    <input type="hidden" id="pm-edit-id">
+    <div class="modal-actions">
+      <button class="btn-modal cancel" onclick="closeProductModal()">Annuler</button>
+      <button class="btn-modal save" onclick="saveProduct()">💾 Sauvegarder</button>
+    </div>
+  </div>
+</div>
+
+<!-- ORDER DETAIL MODAL -->
+<div class="modal-overlay" id="order-modal" onclick="if(event.target===this)closeOrderModal()">
+  <div class="modal" style="width:600px">
+    <button class="modal-close" onclick="closeOrderModal()">✕</button>
+    <div id="order-detail-content"></div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ============================================================
+// CONFIGURATION — À remplir avec vos propres valeurs
+// ============================================================
+// 1. Supabase : Project Settings > API
+const SUPABASE_URL      = 'https://rpdijkxvtjbnalokttfh.supabase.co';       // ex: https://abcxyz.supabase.co
+const SUPABASE_ANON_KEY = 'sb_publishable_UAdbFlQdJN7c-uWr0O91hQ_k2Pa5N__';                     // clé anon publique
+
+// 2. n8n Webhook (copiez l'URL de production du nœud Webhook dans n8n)
+const N8N_WEBHOOK       = 'http://localhost:5678/webhook-test/orderflow/new';
+
+// 3. Ollama — options selon votre hébergement :
+//    Option A (Ollama en local sur même machine) : 'http://localhost:11434'
+//    Option B (Ollama sur serveur distant)        : 'https://VOTRE_SERVEUR:11434'
+//    Option C (proxy Node.js local)               : 'http://localhost:3001'
+const OLLAMA_BASE_URL   = 'http://localhost:11434';              // ← adaptez ici
+const OLLAMA_MODEL      = 'llama3.1:8b';                        // modèle installé dans Ollama
+
+// ── Init client Supabase ──────────────────────────────────────
+const { createClient } = supabase;
+const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+// ── State local (cache) ───────────────────────────────────────
+let products  = [];
+let orders    = [];
+let deliveries= [];
+
+// ============================================================
+// CHARGEMENT DONNÉES depuis Supabase
+// ============================================================
+async function loadProducts() {
+  const { data, error } = await sb.from('products').select('*').order('id');
+  if (error) { showToast('❌ Erreur produits: '+error.message); return; }
+  products = data.map(p => ({
+    id: p.id, name: p.name, img: p.img||'https://via.placeholder.com/80',
+    price: p.price, originalPrice: p.original_price, stock: p.stock,
+    category: p.category, badge: p.badge||'', description: p.description||''
+  }));
+}
+
+async function loadOrders() {
+  const { data, error } = await sb.from('orders')
+    .select('*, customers(*), order_items(*, products(name,price))')
+    .order('date', { ascending: false });
+  if (error) { showToast('❌ Erreur commandes: '+error.message); return; }
+  orders = data.map(o => ({
+    id: o.id,
+    customer: { name: o.customers?.name||'', email: o.customers?.email||'',
+                phone: o.customers?.phone||'', address: o.customers?.address||'' },
+    items: (o.order_items||[]).map(i => ({ product_id: i.product_id, qty: i.qty })),
+    total: o.total, payment: o.payment, payStatus: o.pay_status,
+    status: o.status, date: o.date, tracking: o.tracking
+  }));
+}
+
+async function loadDeliveries() {
+  const { data, error } = await sb.from('deliveries').select('*').order('created_at', { ascending: false });
+  if (error) { showToast('❌ Erreur livraisons: '+error.message); return; }
+  deliveries = data.map(d => ({
+    tracking: d.tracking, orderId: d.order_id, customer: d.customer_name,
+    city: d.city, carrier: d.carrier, status: d.status,
+    eta: d.eta
+  }));
+}
+
+async function loadSettings() {
+  const { data } = await sb.from('settings').select('*');
+  if (!data) return;
+  const s = Object.fromEntries(data.map(r => [r.key, r.value]));
+  if (s.webhook_url)    document.getElementById('setting-webhook').value   = s.webhook_url;
+  if (s.currency)       document.getElementById('setting-currency').value  = s.currency;
+  if (s.stock_threshold)document.getElementById('setting-threshold').value = s.stock_threshold;
+  if (s.email_notif)    document.getElementById('setting-email').value     = s.email_notif;
+  if (s.shipping_fee)   document.getElementById('setting-shipping').value  = s.shipping_fee;
+}
+
+async function saveSettings() {
+  const rows = [
+    { key:'webhook_url',     value: document.getElementById('setting-webhook').value },
+    { key:'currency',        value: document.getElementById('setting-currency').value },
+    { key:'stock_threshold', value: document.getElementById('setting-threshold').value },
+    { key:'email_notif',     value: document.getElementById('setting-email').value },
+    { key:'shipping_fee',    value: document.getElementById('setting-shipping').value }
+  ];
+  for (const row of rows) {
+    await sb.from('settings').upsert(row, { onConflict: 'key' });
+  }
+  showToast('✅ Paramètres sauvegardés dans Supabase');
+}
+
+// ============================================================
+// REALTIME — rafraîchissement automatique
+// ============================================================
+function setupRealtime() {
+  sb.channel('realtime-all')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'products' },   () => { loadProducts().then(()=>{ renderProducts(); renderDashboard(); renderStock(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' },     () => { loadOrders().then(()=>{ renderOrders('all'); renderDashboard(); renderPayments(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'deliveries' }, () => { loadDeliveries().then(()=>renderDelivery()); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'ai_logs' },    () => renderAgentLogs())
+    .subscribe();
+}
+
+// ============================================================
+// NAVIGATION
+// ============================================================
+function switchPage(page) {
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  document.getElementById('panel-'+page).classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+  event.currentTarget.classList.add('active');
+  const titles={dashboard:'Tableau de bord',products:'Gestion des Produits',stock:'Gestion du Stock',orders:'Commandes',delivery:'Suivi des Livraisons',payments:'Paiements',settings:'Paramètres',agent:'Agent IA'};
+  document.getElementById('page-title').textContent=titles[page]||page;
+  if(page==='stock')    renderStock();
+  if(page==='orders')   renderOrders('all');
+  if(page==='delivery') renderDelivery();
+  if(page==='payments') renderPayments();
+  if(page==='products') renderProducts();
+  if(page==='agent')    renderAgentLogs();
+}
+
+// ============================================================
+// PRODUCTS
+// ============================================================
+function renderProducts() {
+  document.getElementById('products-body').innerHTML = products.map(p=>{
+    const st = p.stock===0?'out':p.stock<=5?'low':'ok';
+    const stLabel = p.stock===0?'Rupture':p.stock<=5?'Stock faible':'En stock';
+    return `<tr>
+      <td><span class="id-badge">${p.id}</span></td>
+      <td><img src="${p.img}" style="width:40px;height:40px;object-fit:cover;border-radius:6px"></td>
+      <td style="font-weight:500">${p.name}</td>
+      <td style="color:var(--text-muted)">${p.category}</td>
+      <td class="price-cell">${p.price} MAD</td>
+      <td><strong>${p.stock}</strong></td>
+      <td><span class="status-badge ${st}"><span class="status-dot"></span>${stLabel}</span></td>
+      <td><div class="action-btns">
+        <button class="btn-sm" onclick="editProduct('${p.id}')" title="Modifier">✏️</button>
+        <button class="btn-sm" onclick="aiGenerateDescription('${p.id}')" title="Desc IA">🤖</button>
+        <button class="btn-sm danger" onclick="deleteProduct('${p.id}')" title="Supprimer">🗑️</button>
+      </div></td>
+    </tr>`;
+  }).join('');
+}
+
+function openProductModal(id) {
+  const m=document.getElementById('product-modal');
+  if(id) {
+    const p=products.find(x=>x.id===id);
+    document.getElementById('product-modal-title').textContent='Modifier: '+p.name;
+    document.getElementById('pm-name').value=p.name;
+    document.getElementById('pm-category').value=p.category;
+    document.getElementById('pm-price').value=p.price;
+    document.getElementById('pm-original').value=p.originalPrice;
+    document.getElementById('pm-stock').value=p.stock;
+    document.getElementById('pm-badge').value=p.badge||'';
+    document.getElementById('pm-img').value=p.img;
+    document.getElementById('pm-desc').value=p.description;
+    document.getElementById('pm-edit-id').value=id;
+  } else {
+    document.getElementById('product-modal-title').textContent='Nouveau Produit';
+    ['pm-name','pm-price','pm-original','pm-stock','pm-badge','pm-img','pm-desc'].forEach(x=>document.getElementById(x).value='');
+    document.getElementById('pm-edit-id').value='';
+  }
+  m.classList.add('open');
+}
+function closeProductModal(){document.getElementById('product-modal').classList.remove('open');}
+function editProduct(id){openProductModal(id);}
+
+async function saveProduct() {
+  const id   = document.getElementById('pm-edit-id').value;
+  const data = {
+    name:           document.getElementById('pm-name').value.trim(),
+    category:       document.getElementById('pm-category').value,
+    price:          parseInt(document.getElementById('pm-price').value)||0,
+    original_price: parseInt(document.getElementById('pm-original').value)||0,
+    stock:          parseInt(document.getElementById('pm-stock').value)||0,
+    badge:          document.getElementById('pm-badge').value.trim(),
+    img:            document.getElementById('pm-img').value.trim()||'https://via.placeholder.com/80',
+    description:    document.getElementById('pm-desc').value.trim()
+  };
+  if(!data.name||!data.price){showToast('❌ Nom et prix requis');return;}
+
+  if(id) {
+    const { error } = await sb.from('products').update(data).eq('id', id);
+    if(error){ showToast('❌ '+error.message); return; }
+    showToast('✅ Produit modifié: '+data.name);
+  } else {
+    const newId='P'+String(products.length+1).padStart(3,'0');
+    const { error } = await sb.from('products').insert({ id: newId, ...data });
+    if(error){ showToast('❌ '+error.message); return; }
+    showToast('✅ Produit ajouté: '+data.name);
+    // Notifier n8n
+    fetch(N8N_WEBHOOK, { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ action:'new_product', product:{ id:newId, ...data } }) }).catch(()=>{});
+  }
+  closeProductModal();
+  await loadProducts();
+  renderProducts(); renderDashboard();
+}
+
+async function deleteProduct(id) {
+  if(!confirm('Supprimer ce produit ?')) return;
+  const { error } = await sb.from('products').delete().eq('id', id);
+  if(error){ showToast('❌ '+error.message); return; }
+  await loadProducts();
+  renderProducts(); renderDashboard();
+  showToast('🗑️ Produit supprimé');
+}
+
+// ============================================================
+// STOCK
+// ============================================================
+function renderStock() {
+  const ok  = products.filter(p=>p.stock>5).length;
+  const low = products.filter(p=>p.stock>0&&p.stock<=5).length;
+  const out = products.filter(p=>p.stock===0).length;
+  document.getElementById('stock-ok').textContent=ok;
+  document.getElementById('stock-low').textContent=low;
+  document.getElementById('stock-out').textContent=out;
+  document.getElementById('stock-body').innerHTML=products.map(p=>{
+    const st=p.stock===0?'out':p.stock<=5?'low':'ok';
+    const stLabel=p.stock===0?'Rupture':p.stock<=5?'Faible':'OK';
+    return `<tr>
+      <td><span class="id-badge">${p.id}</span></td>
+      <td style="font-weight:500">${p.name}</td>
+      <td><strong style="font-size:1.1rem">${p.stock}</strong></td>
+      <td><span class="status-badge ${st}"><span class="status-dot"></span>${stLabel}</span></td>
+      <td style="color:var(--text-muted)">5</td>
+      <td><div class="action-btns">
+        <button class="btn-sm success" onclick="adjustStock('${p.id}',1)" title="+1">➕</button>
+        <button class="btn-sm danger" onclick="adjustStock('${p.id}',-1)" title="-1">➖</button>
+        <button class="btn-sm" onclick="setStock('${p.id}')" title="Définir">📝</button>
+      </div></td>
+    </tr>`;
+  }).join('');
+}
+
+async function adjustStock(id, delta) {
+  const p = products.find(x=>x.id===id);
+  const newStock = Math.max(0, p.stock+delta);
+  const { error } = await sb.from('products').update({ stock: newStock }).eq('id', id);
+  if(error){ showToast('❌ '+error.message); return; }
+  p.stock = newStock;
+  renderStock(); renderDashboard();
+  showToast(`📦 ${p.name}: stock → ${p.stock}`);
+  // Alerte si stock bas → n8n
+  if(newStock <= 5) {
+    fetch(N8N_WEBHOOK, { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ action:'stock_alert', product:{ id, name:p.name, stock:newStock } }) }).catch(()=>{});
+  }
+}
+
+async function setStock(id) {
+  const p = products.find(x=>x.id===id);
+  const val = prompt('Nouveau stock pour '+p.name+':', p.stock);
+  if(val===null) return;
+  const newStock = Math.max(0, parseInt(val)||0);
+  const { error } = await sb.from('products').update({ stock: newStock }).eq('id', id);
+  if(error){ showToast('❌ '+error.message); return; }
+  p.stock = newStock;
+  renderStock(); renderDashboard();
+  showToast(`📦 ${p.name}: stock → ${p.stock}`);
+}
+
+// ============================================================
+// ORDERS
+// ============================================================
+function statusLabel(s){const m={pending:'En attente',confirmed:'Confirmé',shipped:'Expédié',delivered:'Livré',cancelled:'Annulé',paid:'Payé',refunded:'Remboursé',failed:'Échoué'};return m[s]||s;}
+
+function renderOrders(filter) {
+  const filtered = filter==='all' ? orders : orders.filter(o=>o.status===filter);
+  document.getElementById('orders-body').innerHTML = filtered.map(o=>`<tr>
+    <td><span class="id-badge">${o.id}</span></td>
+    <td style="font-weight:500">${o.customer.name}</td>
+    <td style="color:var(--text-muted);font-size:0.8rem">${(o.items||[]).length} article(s)</td>
+    <td class="price-cell">${o.total} MAD</td>
+    <td>${o.payment}</td>
+    <td><span class="status-badge ${o.payStatus}"><span class="status-dot"></span>${statusLabel(o.payStatus)}</span></td>
+    <td><span class="status-badge ${o.status}"><span class="status-dot"></span>${statusLabel(o.status)}</span></td>
+    <td style="color:var(--text-muted);font-size:0.8rem">${o.date}</td>
+    <td><div class="action-btns">
+      <button class="btn-sm" onclick="viewOrder('${o.id}')" title="Détails">👁️</button>
+      ${o.status==='pending'?`<button class="btn-sm success" onclick="updateOrderStatus('${o.id}','confirmed')" title="Confirmer">✅</button>`:''}
+      ${o.status==='confirmed'?`<button class="btn-sm" onclick="updateOrderStatus('${o.id}','shipped')" title="Expédier">🚚</button>`:''}
+    </div></td>
+  </tr>`).join('');
+}
+
+function filterOrders(filter){
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  event.currentTarget.classList.add('active');
+  renderOrders(filter);
+}
+
+async function updateOrderStatus(id, status) {
+  const { error } = await sb.from('orders').update({ status }).eq('id', id);
+  if(error){ showToast('❌ '+error.message); return; }
+  const o = orders.find(x=>x.id===id);
+  if(o) o.status = status;
+  renderOrders('all'); renderDashboard();
+  showToast(`✅ Commande ${id} → ${statusLabel(status)}`);
+}
+
+function viewOrder(id) {
+  const o = orders.find(x=>x.id===id);
+  if(!o) return;
+  document.getElementById('order-detail-content').innerHTML=`
+    <h3>${o.id}</h3><div class="modal-sub">${o.date}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0">
+      <div><div style="font-size:0.7rem;color:var(--text-muted);margin-bottom:4px">CLIENT</div>
+        <div style="font-weight:500">${o.customer.name}</div>
+        <div style="font-size:0.8rem;color:var(--text-muted)">${o.customer.email}</div>
+        <div style="font-size:0.8rem;color:var(--text-muted)">${o.customer.phone}</div>
+        <div style="font-size:0.8rem;color:var(--text-muted)">${o.customer.address}</div></div>
+      <div><div style="font-size:0.7rem;color:var(--text-muted);margin-bottom:4px">PAIEMENT</div>
+        <span class="status-badge ${o.payStatus}"><span class="status-dot"></span>${statusLabel(o.payStatus)}</span>
+        <div style="font-size:0.8rem;color:var(--text-muted);margin-top:6px">${o.payment}</div></div>
+    </div>
+    <div style="font-size:0.7rem;color:var(--text-muted);margin-bottom:8px">ARTICLES</div>
+    ${(o.items||[]).map(i=>{ const p=products.find(x=>x.id===i.product_id);
+      return `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);font-size:0.85rem">
+        <span>${p?p.name:i.product_id} × ${i.qty}</span>
+        <span class="price-cell">${p?p.price*i.qty:0} MAD</span></div>`;}).join('')}
+    <div style="display:flex;justify-content:space-between;padding:12px 0;font-weight:700;font-size:1rem">
+      <span>Total</span><span style="color:var(--accent)">${o.total} MAD</span></div>`;
+  document.getElementById('order-modal').classList.add('open');
+}
+function closeOrderModal(){document.getElementById('order-modal').classList.remove('open');}
+
+// ============================================================
+// DELIVERY
+// ============================================================
+function renderDelivery() {
+  const pending   = deliveries.filter(d=>d.status==='pending').length;
+  const shipped   = deliveries.filter(d=>d.status==='shipped').length;
+  const delivered = deliveries.filter(d=>d.status==='delivered').length;
+  const returned  = deliveries.filter(d=>d.status==='returned').length;
+  document.getElementById('del-pending').textContent=pending;
+  document.getElementById('del-transit').textContent=shipped;
+  document.getElementById('del-done').textContent=delivered;
+  document.getElementById('del-returned').textContent=returned;
+  document.getElementById('delivery-body').innerHTML=deliveries.map(d=>`<tr>
+    <td><span class="id-badge">${d.tracking}</span></td>
+    <td><span class="id-badge">${d.orderId||''}</span></td>
+    <td style="font-weight:500">${d.customer}</td>
+    <td style="color:var(--text-muted)">${d.city}</td>
+    <td style="font-size:0.82rem">${d.carrier}</td>
+    <td><span class="status-badge ${d.status}"><span class="status-dot"></span>${statusLabel(d.status)}</span></td>
+    <td style="color:var(--text-muted);font-size:0.8rem">${d.eta||'-'}</td>
+    <td><div class="action-btns">
+      ${d.status==='pending'?`<button class="btn-sm" onclick="updateDelivery('${d.tracking}','shipped')" title="Expédier">🚚</button>`:''}
+      ${d.status==='shipped'?`<button class="btn-sm success" onclick="updateDelivery('${d.tracking}','delivered')" title="Livré">✅</button>`:''}
+    </div></td>
+  </tr>`).join('');
+}
+
+async function updateDelivery(trk, status) {
+  const { error } = await sb.from('deliveries').update({ status }).eq('tracking', trk);
+  if(error){ showToast('❌ '+error.message); return; }
+  const d = deliveries.find(x=>x.tracking===trk);
+  if(d) d.status = status;
+  renderDelivery();
+  showToast(`🚚 ${trk} → ${statusLabel(status)}`);
+}
+
+// ============================================================
+// PAYMENTS
+// ============================================================
+function renderPayments() {
+  let paid=0,pending=0,refunded=0,failed=0;
+  orders.forEach(o=>{
+    if(o.payStatus==='paid')     paid+=o.total;
+    else if(o.payStatus==='pending')  pending+=o.total;
+    else if(o.payStatus==='refunded') refunded+=o.total;
+    else if(o.payStatus==='failed')   failed+=o.total;
+  });
+  document.getElementById('pay-paid').textContent=paid.toLocaleString()+' MAD';
+  document.getElementById('pay-pending').textContent=pending.toLocaleString()+' MAD';
+  document.getElementById('pay-refunded').textContent=refunded.toLocaleString()+' MAD';
+  document.getElementById('pay-failed').textContent=failed.toLocaleString()+' MAD';
+  const payMethods={card:'💳 Carte',paypal:'🅿️ PayPal',cod:'💵 COD',virement:'🏦 Virement'};
+  document.getElementById('payments-body').innerHTML=orders.map((o,i)=>`<tr>
+    <td><span class="id-badge">TXN-${String(i+1).padStart(3,'0')}</span></td>
+    <td style="font-size:0.8rem">${o.id}</td>
+    <td style="font-weight:500">${o.customer.name}</td>
+    <td style="font-size:0.82rem">${payMethods[o.payment]||o.payment}</td>
+    <td class="price-cell">${o.total} MAD</td>
+    <td><span class="status-badge ${o.payStatus}"><span class="status-dot"></span>${statusLabel(o.payStatus)}</span></td>
+    <td style="color:var(--text-muted);font-size:0.8rem">${o.date}</td>
+    <td><div class="action-btns">
+      ${o.payStatus==='pending'?`<button class="btn-sm success" onclick="markPaid(${i})" title="Marquer payé">✅</button>`:''}
+      ${o.payStatus==='paid'?`<button class="btn-sm" onclick="refundPayment(${i})" title="Rembourser">↩️</button>`:''}
+    </div></td>
+  </tr>`).join('');
+}
+
+async function markPaid(i) {
+  const o = orders[i];
+  const { error } = await sb.from('orders').update({ pay_status:'paid' }).eq('id', o.id);
+  if(error){ showToast('❌ '+error.message); return; }
+  o.payStatus='paid'; renderPayments(); renderDashboard(); showToast('✅ Paiement confirmé');
+}
+async function refundPayment(i) {
+  if(!confirm('Rembourser?')) return;
+  const o = orders[i];
+  const { error } = await sb.from('orders').update({ pay_status:'refunded' }).eq('id', o.id);
+  if(error){ showToast('❌ '+error.message); return; }
+  o.payStatus='refunded'; renderPayments(); renderDashboard(); showToast('↩️ Remboursé');
+}
+
+// ============================================================
+// DASHBOARD
+// ============================================================
+function renderDashboard() {
+  document.getElementById('s-products').textContent=products.length;
+  const rev=orders.filter(o=>o.payStatus==='paid').reduce((s,o)=>s+o.total,0);
+  document.getElementById('s-revenue').textContent=rev.toLocaleString()+' MAD';
+  document.getElementById('s-orders').textContent=orders.length;
+  document.getElementById('s-deliveries').textContent=deliveries.filter(d=>d.status==='shipped'||d.status==='pending').length;
+  document.getElementById('recent-orders-body').innerHTML=orders.slice(0,5).map(o=>`<tr>
+    <td><span class="id-badge">${o.id}</span></td>
+    <td style="font-weight:500">${o.customer.name}</td>
+    <td class="price-cell">${o.total} MAD</td>
+    <td><span class="status-badge ${o.status}"><span class="status-dot"></span>${statusLabel(o.status)}</span></td>
+    <td style="color:var(--text-muted);font-size:0.8rem">${o.date}</td>
+  </tr>`).join('');
+  const days=['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'];
+  const salesData=[3200,4800,2100,5600,3900,7200,4500];
+  const maxSale=Math.max(...salesData);
+  document.getElementById('sales-chart').innerHTML=days.map((d,i)=>`<div class="chart-bar-group"><div class="chart-bar orange" style="height:${(salesData[i]/maxSale)*140}px"></div><div class="chart-bar-label">${d}</div></div>`).join('');
+  const cats=['Déco','Cuisine','Bien-être','Textile','Artis.'];
+  const catStock=cats.map((c,i)=>products.filter(p=>p.category===(['Décoration','Cuisine','Bien-être','Textile','Artisanat'][i])).reduce((s,p)=>s+p.stock,0));
+  const maxStock=Math.max(...catStock,1);
+  document.getElementById('stock-chart').innerHTML=cats.map((c,i)=>`<div class="chart-bar-group"><div class="chart-bar ${['green','purple','orange','green','purple'][i]}" style="height:${(catStock[i]/maxStock)*140}px"></div><div class="chart-bar-label">${c}</div></div>`).join('');
+  document.getElementById('nav-products-count').textContent=products.length;
+  document.getElementById('nav-stock-alert').textContent=products.filter(p=>p.stock<=5).length;
+  document.getElementById('nav-orders-count').textContent=orders.filter(o=>o.status==='pending').length;
+}
+
+// ============================================================
+// AGENT IA — Ollama via proxy
+// ============================================================
+function addChatMsg(role, text) {
+  const chat = document.getElementById('agent-chat');
+  const div = document.createElement('div');
+  div.style.cssText = `padding:10px 14px;border-radius:10px;font-size:0.84rem;max-width:85%;line-height:1.5;${role==='user'?'align-self:flex-end;background:rgba(255,107,53,0.15);border:1px solid rgba(255,107,53,0.2)':'align-self:flex-start;background:var(--surface2);border:1px solid var(--border)'}`;
+  div.innerHTML = (role==='agent'?'🤖 ':'')+text;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+async function callOllama(prompt) {
+  try {
+    const r = await fetch(`${OLLAMA_BASE_URL}/api/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: OLLAMA_MODEL, stream: false, prompt })
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const d = await r.json();
+    return d.response || '(réponse vide)';
+  } catch(e) {
+    console.error('Ollama error:', e);
+    return `❌ Agent IA non disponible (${e.message}). Vérifiez qu'Ollama est démarré sur ${OLLAMA_BASE_URL} et que le modèle "${OLLAMA_MODEL}" est installé (ollama pull ${OLLAMA_MODEL}).`;
+  }
+}
+
+async function agentChat() {
+  const input = document.getElementById('agent-input');
+  const msg = input.value.trim();
+  if(!msg) return;
+  input.value = '';
+  addChatMsg('user', msg);
+
+  const context = `Tu es l'assistant admin de MAISON NOVA. Données actuelles: ${products.length} produits, ${orders.length} commandes, ${orders.filter(o=>o.payStatus==='paid').reduce((s,o)=>s+o.total,0)} MAD de revenus. Produits en rupture: ${products.filter(p=>p.stock===0).map(p=>p.name).join(', ')||'aucun'}. Réponds en français, de façon concise et professionnelle.\n\nQuestion: ${msg}`;
+  addChatMsg('agent', '<em>Réflexion en cours...</em>');
+  const response = await callOllama(context);
+  document.getElementById('agent-chat').lastChild.innerHTML = '🤖 ' + response;
+
+  // Sauvegarder dans ai_logs
+  await sb.from('ai_logs').insert({ action:'chat', input:msg, output:response });
+}
+
+async function agentStockAlert() {
+  const lowStock = products.filter(p=>p.stock<=5);
+  if(!lowStock.length){ showToast('✅ Tous les stocks sont OK'); return; }
+  addChatMsg('user', 'Analyse les produits en stock faible et donne des recommandations');
+  addChatMsg('agent', '<em>Analyse en cours...</em>');
+  const prompt = `Tu es analyste stock pour MAISON NOVA. Voici les produits avec stock faible ou en rupture: ${JSON.stringify(lowStock.map(p=>({id:p.id,nom:p.name,stock:p.stock,categorie:p.category})))}. Génère une analyse courte avec priorités de réapprovisionnement. En français, max 150 mots.`;
+  const response = await callOllama(prompt);
+  document.getElementById('agent-chat').lastChild.innerHTML = '🤖 ' + response;
+  await sb.from('ai_logs').insert({ action:'stock_alert', input:JSON.stringify(lowStock), output:response });
+  // Déclencher n8n
+  fetch(N8N_WEBHOOK, { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ action:'stock_alert', products:lowStock }) }).catch(()=>{});
+  showToast('📦 Analyse stock envoyée');
+  // Switcher vers l'onglet agent si pas déjà dessus
+}
+
+async function agentDailyReport() {
+  addChatMsg('user', 'Génère le rapport journalier');
+  addChatMsg('agent', '<em>Génération du rapport...</em>');
+  const today = new Date().toLocaleDateString('fr-FR');
+  const todayOrders = orders.filter(o=>o.date===new Date().toISOString().split('T')[0]);
+  const prompt = `Tu es analyste business pour MAISON NOVA. Rapport du ${today}. Commandes du jour: ${todayOrders.length}. Total produits: ${products.length}. Ruptures: ${products.filter(p=>p.stock===0).length}. Stock faible: ${products.filter(p=>p.stock>0&&p.stock<=5).length}. Revenus totaux confirmés: ${orders.filter(o=>o.payStatus==='paid').reduce((s,o)=>s+o.total,0)} MAD. Génère un rapport structuré en français avec points clés et recommandations. Max 200 mots.`;
+  const response = await callOllama(prompt);
+  document.getElementById('agent-chat').lastChild.innerHTML = '🤖 ' + response;
+  await sb.from('ai_logs').insert({ action:'daily_report', input:today, output:response });
+  fetch(N8N_WEBHOOK, { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ action:'daily_report', report:response }) }).catch(()=>{});
+  showToast('📊 Rapport journalier généré');
+}
+
+async function aiGenerateDescription(productId) {
+  const p = products.find(x=>x.id===productId);
+  if(!p) return;
+  showToast('🤖 Génération description IA...');
+  const prompt = `Tu es copywriter luxe pour MAISON NOVA, boutique marocaine haut de gamme. Génère une description produit élégante en français pour: Nom="${p.name}", Catégorie="${p.category}", Prix=${p.price} MAD. 2-3 phrases max, ton poétique et authentique.`;
+  const response = await callOllama(prompt);
+  if(response && !response.includes('non disponible')) {
+    await sb.from('products').update({ description: response }).eq('id', productId);
+    await sb.from('ai_logs').insert({ action:'description_gen', input:productId, output:response });
+    await loadProducts();
+    renderProducts();
+    showToast(`✅ Description IA générée pour ${p.name}`);
+  }
+}
+
+async function renderAgentLogs() {
+  const { data } = await sb.from('ai_logs').select('*').order('created_at',{ascending:false}).limit(20);
+  if(!data) return;
+  document.getElementById('agent-logs-count').textContent = data.filter(l=>{
+    const d=new Date(l.created_at); const now=new Date();
+    return d.toDateString()===now.toDateString();
+  }).length;
+  document.getElementById('nav-agent-count').textContent = data.length;
+  const actionLabels={stock_alert:'📦 Stock',description_gen:'✍️ Description',daily_report:'📊 Rapport',chat:'💬 Chat'};
+  document.getElementById('agent-logs-body').innerHTML = data.map(l=>`<tr>
+    <td><span class="status-badge pending">${actionLabels[l.action]||l.action}</span></td>
+    <td style="font-size:0.78rem;color:var(--text-muted);max-width:400px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(l.output||'').substring(0,120)}...</td>
+    <td style="color:var(--text-muted);font-size:0.75rem">${new Date(l.created_at).toLocaleString('fr-FR')}</td>
+  </tr>`).join('');
+}
+
+// ============================================================
+// EXPORT
+// ============================================================
+function exportData(type) {
+  let csv='';
+  if(type==='products'){csv='ID,Nom,Catégorie,Prix,Stock\n'+products.map(p=>`${p.id},${p.name},${p.category},${p.price},${p.stock}`).join('\n');}
+  else if(type==='orders'){csv='ID,Client,Total,Paiement,Statut,Date\n'+orders.map(o=>`${o.id},${o.customer.name},${o.total},${o.payment},${o.status},${o.date}`).join('\n');}
+  else if(type==='payments'){csv='ID,Client,Montant,Méthode,Statut,Date\n'+orders.map((o,i)=>`TXN-${String(i+1).padStart(3,'0')},${o.customer.name},${o.total},${o.payment},${o.payStatus},${o.date}`).join('\n');}
+  else if(type==='stock'){csv='ID,Produit,Stock,Statut\n'+products.map(p=>`${p.id},${p.name},${p.stock},${p.stock===0?'Rupture':p.stock<=5?'Faible':'OK'}`).join('\n');}
+  const blob=new Blob([csv],{type:'text/csv'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=type+'-export.csv';a.click();
+  showToast('📥 Export '+type+' téléchargé');
+}
+
+// ============================================================
+// TOAST
+// ============================================================
+let toastTimer;
+function showToast(msg){const t=document.getElementById('toast');t.innerHTML=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2500);}
+
+// ============================================================
+// GLOBAL SEARCH
+// ============================================================
+document.getElementById('global-search').addEventListener('input',function(){
+  const q=this.value.toLowerCase();
+  document.querySelectorAll('.panel.active tbody tr').forEach(tr=>{
+    tr.style.display=tr.textContent.toLowerCase().includes(q)?'':'none';
+  });
+});
+
+// ============================================================
+// RESPONSIVE
+// ============================================================
+if(window.innerWidth<=1024) document.getElementById('menu-btn').style.display='flex';
+window.addEventListener('resize',()=>{document.getElementById('menu-btn').style.display=window.innerWidth<=1024?'flex':'none';});
+
+// ============================================================
+// INIT — Charger données Supabase puis rendre
+// ============================================================
+async function init() {
+  showToast('⏳ Connexion à Supabase...');
+  await Promise.all([loadProducts(), loadOrders(), loadDeliveries()]);
+  await loadSettings();
+  renderDashboard();
+  renderProducts();
+  setupRealtime();
+  showToast('✅ Données chargées depuis Supabase');
+  // Vérifier statut Ollama
+  try {
+    const r = await fetch(`${OLLAMA_BASE_URL}/api/tags`);
+    if(r.ok) {
+      const tags = await r.json();
+      const hasModel = (tags.models||[]).some(m => m.name.startsWith(OLLAMA_MODEL.split(':')[0]));
+      document.getElementById('agent-status-text').textContent = hasModel ? 'En ligne' : `En ligne (modèle ${OLLAMA_MODEL} non trouvé — lancez: ollama pull ${OLLAMA_MODEL})`;
+    } else { throw new Error('non OK'); }
+  } catch(_) {
+    document.getElementById('agent-status-text').textContent = `Hors ligne — démarrez Ollama sur ${OLLAMA_BASE_URL}`;
+  }
+}
+init();
+</script>
+</body>
+</html>
