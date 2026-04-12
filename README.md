@@ -164,7 +164,7 @@ n8n-orderflow/
 │   ├── rls-policies.sql             # Politiques de sécurité
 │   └── ERD.md                       # Diagramme entité-relation
 │
-├── workflows-n8n/                   ← ÉTUDIANT C
+├── workflows-n8n/                   ← Laila ait ali
 │   ├── 01-reception-commande.json
 │   ├── 02-anti-fraude-ollama.json
 │   ├── 03-verification-stock.json
@@ -273,7 +273,7 @@ n8n-orderflow/
 
 ---
 
-### 👤 Étudiant C — Workflows n8n & Intelligence Artificielle
+### 👤 Laila ait ali — Workflows n8n & Intelligence Artificielle
 
 **Domaine** : Cœur du système d'automatisation
 
@@ -573,30 +573,128 @@ Ne jamais committer de clés API. Utiliser `.env` (dans `.gitignore`) et documen
 
 ### Pour la soutenance
 
-| Livrable | Responsable | Deadline |
+---
+
+#### 👤 Abdoune Khadija — Frontend & Expérience client
+
+| # | Type | Livrable | Deadline | Statut |
+|---|---|---|---|---|
+| A1 | 🖥️ Tâche | Site client complet (catalogue, panier, checkout, suivi) | Semaine 6 | `[ ]` |
+| A2 | 🖥️ Tâche | Page de suivi commande avec mise à jour temps réel (Supabase Realtime) | Semaine 5 | `[ ]` |
+| A3 | 🖥️ Tâche | Intégration module de paiement (Stripe.js ou redirect PayDunya) | Semaine 4 | `[ ]` |
+| A4 | 🖥️ Tâche | Responsive mobile + validation formulaires côté client | Semaine 6 | `[ ]` |
+| A5 | 📄 Doc | Guide utilisateur (`docs/guide-utilisateur.md`) | Semaine 7 | `[ ]` |
+| A6 | 🔄 Workflow | **WF-A : Suivi commande temps réel** — webhook statut → email client → Supabase update | Semaine 6 | `[ ]` |
+| A7 | 📄 Rapport | **Chapitres rapport** : Contexte & problématique + Présentation du site client + Captures d'écran UI + Conclusion générale | Semaine 8 | `[ ]` |
+| A8 | 🎤 Slides | **Slides** : Slides 1–5 (introduction, problème, solution, démo site client, bilan perso) | Semaine 8 | `[ ]` |
+
+---
+
+#### 👤 Iraoui Ibtissam — Base de données & Dashboard Admin
+
+| # | Type | Livrable | Deadline | Statut |
+|---|---|---|---|---|
+| B1 | 🗄️ Tâche | Schéma Supabase complet (`schema.sql` + `seed.sql` + RLS) | Semaine 2 | `[ ]` |
+| B2 | 🖥️ Tâche | Dashboard admin : liste commandes filtrables + détail + actions manuelles | Semaine 6 | `[ ]` |
+| B3 | 🖥️ Tâche | Dashboard : gestion stock + statistiques (CA, fraudes, temps traitement) | Semaine 6 | `[ ]` |
+| B4 | 🖥️ Tâche | Intégration Supabase Realtime pour mise à jour live du dashboard | Semaine 5 | `[ ]` |
+| B5 | 📄 Doc | Guide admin + ERD base de données (`database/ERD.md`) | Semaine 7 | `[ ]` |
+| B6 | 🔄 Workflow | **WF-B : Alerte stock critique** — cron horaire → check Supabase → email équipe *(sans WhatsApp)* | Semaine 6 | `[ ]` |
+| B7 | 📄 Rapport | **Chapitres rapport** : Architecture base de données + ERD commenté + Présentation dashboard admin + Sécurité RLS | Semaine 8 | `[ ]` |
+| B8 | 🎤 Slides | **Slides** : Slides 6–10 (architecture DB, schéma Supabase, dashboard démo, sécurité, bilan perso) | Semaine 8 | `[ ]` |
+
+---
+
+#### 👤 Laila ait ali — Intégration WhatsApp, Ollama & Workflows n8n
+
+| # | Type | Livrable | Deadline | Statut |
+|---|---|---|---|---|
+| C1 | 🔄 Tâche | **WF-01** : Réception commande (webhook → parse → INSERT Supabase) | Semaine 2 | `[ ]` |
+| C2 | 🔄 Tâche | **WF-02** : Anti-fraude Ollama (règles JS + scoring IA locale → décision auto) | Semaine 3 | `[ ]` |
+| C3 | 🔄 Tâche | **WF-03** : Vérification stock (GET Supabase → branchement suffisant/rupture) | Semaine 3 | `[ ]` |
+| C4 | 🔄 Tâche | **WF-04** : Confirmation paiement (webhook Stripe → UPDATE statut → trigger livraison) | Semaine 4 | `[ ]` |
+| C5 | 🔄 Tâche | **WF-05** : Notifications WhatsApp + email (intégration WhatsApp Business API + SMTP) | Semaine 5 | `[ ]` |
+| C6 | 🔄 Tâche | **WF-06** : Livraison & facturation (API transporteur + génération PDF + email) | Semaine 5 | `[ ]` |
+| C7 | 🤖 Tâche | Configuration & tests Ollama local (modèle, prompts fraude, réponses JSON) | Semaine 3 | `[ ]` |
+| C8 | 📱 Tâche | Intégration complète WhatsApp Business API dans n8n (credentials, templates messages) | Semaine 4 | `[ ]` |
+| C9 | 📄 Doc | Documentation des 6 workflows + prompts Ollama testés (`workflows-n8n/docs/`) | Semaine 7 | `[ ]` |
+| C10 | 🔄 Workflow | **WF-C : Rapport quotidien automatique** — cron 8h → stats Supabase → résumé Ollama → email admin | Semaine 6 | `[ ]` |
+| C11 | 📄 Rapport | **Chapitres rapport** : Présentation n8n & automatisation + Intégration Ollama (IA locale) + Intégration WhatsApp + Description des 6 workflows + Tests & résultats | Semaine 8 | `[ ]` |
+| C12 | 🎤 Slides | **Slides** : Slides 11–16 (n8n architecture, workflows démo, Ollama scoring, WhatsApp alertes, tests, bilan perso) | Semaine 8 | `[ ]` |
+
+---
+
+#### 👥 Groupe — Livrables communs
+
+| # | Type | Livrable | Responsable | Deadline | Statut |
+|---|---|---|---|---|---|
+| G1 | 📄 Doc | Contrat d'interface JSON commande (`docs/contrat-interface.md`) | Tous | Semaine 1 | `[ ]` |
+| G2 | 🧪 Test | Assemblage et tests end-to-end des 3 scénarios de démo | Tous | Semaine 7 | `[ ]` |
+| G3 | 📄 Rapport | **Rapport final assemblé** (voir division ci-dessous) | Tous | Semaine 8 | `[ ]` |
+| G4 | 🎤 Slides | **Présentation finale assemblée** (17 slides + page de garde) | Tous | Semaine 8 | `[ ]` |
+| G5 | 🎤 Présent. | Démo live des 3 scénarios (commande normale, fraude, rupture stock) | Tous | Semaine 8 | `[ ]` |
+
+---
+
+### 📝 Division du rapport PFA
+
+Le rapport est réparti équitablement entre les 3 membres. Chacun rédige ses chapitres en autonomie, puis le groupe assemble et uniformise la mise en forme en semaine 8.
+
+#### Structure du rapport (exemple 40–60 pages)
+
+| Chapitre | Contenu | Rédacteur | Pages estimées |
+|---|---|---|---|
+| **Page de garde & Remerciements** | Titre, noms, encadrant, date | Groupe | 2 |
+| **Résumé / Abstract** | Résumé en français + anglais | Groupe | 1 |
+| **Table des matières** | Générée automatiquement | Groupe | 1 |
+| **1. Introduction générale** | Contexte e-commerce, motivations du projet | Abdoune Khadija | 3 |
+| **2. Problématique & Objectifs** | Problèmes identifiés, objectifs du système | Abdoune Khadija | 3 |
+| **3. État de l'art** | Outils existants, comparaison, pourquoi n8n | Laila ait ali | 4 |
+| **4. Architecture globale** | Schéma architecture, choix techniques, stack | Laila ait ali | 4 |
+| **5. Base de données** | Modélisation, ERD, tables Supabase, RLS | Iraoui Ibtissam | 6 |
+| **6. Site client** | Pages développées, captures d'écran, flux utilisateur | Abdoune Khadija | 5 |
+| **7. Dashboard admin** | Fonctionnalités, captures, Realtime, stats | Iraoui Ibtissam | 5 |
+| **8. Workflows n8n** | Description des 6 workflows + schémas | Laila ait ali | 8 |
+| **9. Intégration Ollama (IA locale)** | Modèle utilisé, prompts, résultats scoring | Laila ait ali | 4 |
+| **10. Intégration WhatsApp** | Configuration API, cas d'usage, captures | Laila ait ali | 3 |
+| **11. Tests & Validation** | 3 scénarios testés, résultats, captures n8n | Groupe | 4 |
+| **12. Sécurité & Bonnes pratiques** | RLS, variables d'env, validation données | Iraoui Ibtissam | 3 |
+| **13. Conclusion & Perspectives** | Bilan, difficultés rencontrées, améliorations futures | Abdoune Khadija | 3 |
+| **Bibliographie & Webographie** | Sources, docs officielles | Groupe | 1 |
+| **Annexes** | Exports JSON workflows, schéma SQL, prompts Ollama | Laila ait ali | — |
+
+> **Règle d'assemblage** : Chaque membre envoie ses chapitres en `.docx` ou `.md` au plus tard en **semaine 7**. La mise en forme finale (police, pagination, en-têtes) est faite en groupe en semaine 8.
+
+---
+
+### 🎤 Division des slides de présentation
+
+| Slides | Contenu | Présentateur |
 |---|---|---|
-| Site client fonctionnel | Étudiant A | Semaine 6 |
-| Dashboard admin fonctionnel | Étudiant B | Semaine 6 |
-| 6 workflows n8n opérationnels | Étudiant C | Semaine 6 |
-| Schéma DB + données de test | Étudiant B | Semaine 2 |
-| Guide utilisateur | Étudiant A | Semaine 7 |
-| Guide admin | Étudiant B | Semaine 7 |
-| Documentation workflows | Étudiant C | Semaine 7 |
-| Rapport PFA complet | Groupe | Semaine 8 |
-| Slides de présentation | Groupe | Semaine 8 |
-| Démo des 3 scénarios | Groupe | Semaine 8 |
+| Slide 1 | Page de garde (titre, noms, date) | — |
+| Slides 2–3 | Problématique & solution proposée | Abdoune Khadija |
+| Slides 4–5 | Architecture globale & stack technologique | Laila ait ali |
+| Slides 6–7 | Base de données & Dashboard admin (démo live) | Iraoui Ibtissam |
+| Slides 8–9 | Site client (démo live) | Abdoune Khadija |
+| Slides 10–11 | Workflows n8n (schémas + démo) | Laila ait ali |
+| Slides 12–13 | Ollama & détection de fraude (démo scénario 2) | Laila ait ali |
+| Slides 14–15 | WhatsApp & notifications (captures) | Laila ait ali |
+| Slide 16 | Tests & résultats (3 scénarios) | Iraoui Ibtissam |
+| Slide 17 | Conclusion & perspectives | Abdoune Khadija |
+
+> **Durée estimée** : 20 min de présentation + 10 min de questions. Chaque membre présente ses propres slides.
 
 ---
 
 ## 👥 Équipe
 
-| Étudiant | Rôle | Contact |
+| Étudiant | Rôle | 
 |---|---|---|
-| Étudiant A | Frontend & UX | — |
-| Étudiant B | Base de données & Dashboard | — |
-| Étudiant C | n8n Workflows & IA | — |
+| **Abdoune Khadija** | Frontend & Expérience client |
+| **Iraoui Ibtissam** | Base de données & Dashboard Admin |
+| **Laila ait ali** | Intégration WhatsApp, Ollama & Workflows n8n |
 
 ---
 
 *Projet réalisé dans le cadre du PFA — Formation Ingénierie Informatique*
-*Encadré par : [Nom du professeur encadrant]*
+*Encadré par : Mohmmed Bousmah*
