@@ -1,0 +1,1544 @@
+{
+  "name": "MAISON NOVA — Automatisation Complète des Commandes",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "orderflow/new",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-new-order",
+      "name": "1. Webhook — Nouvelle Commande",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 400],
+      "webhookId": "orderflow-new"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// ENRICHISSEMENT & NORMALISATION DE LA COMMANDE\n// ============================================\nconst order = $input.first().json;\n\n// Générer un ID si absent\nconst orderId = order.order_id || 'ORD-' + Date.now() + '-' + Math.random().toString(36).substr(2,5).toUpperCase();\n\n// Calcul du total vérifié côté serveur\nconst items = order.items || [];\nconst calculatedTotal = items.reduce((sum, item) => sum + (item.price * item.quantity), 0);\n\n// Détection d'anomalie de prix\nconst priceMismatch = Math.abs(calculatedTotal - (order.total || 0)) > 1;\n\n// Timestamp\nconst now = new Date().toISOString();\n\nreturn [{\n  json: {\n    order_id: orderId,\n    customer: {\n      name: order.customer?.name || 'Inconnu',\n      email: order.customer?.email || '',\n      phone: order.customer?.phone || '',\n      address: order.customer?.address || ''\n    },\n    items: items,\n    declared_total: order.total || 0,\n    calculated_total: calculatedTotal,\n    price_mismatch: priceMismatch,\n    payment_method: order.payment_method || 'cod',\n    currency: order.currency || 'MAD',\n    status: 'received',\n    created_at: now,\n    fraud_score: 0,\n    fraud_flags: []\n  }\n}];"
+      },
+      "id": "code-enrich-order",
+      "name": "2. Enrichir & Normaliser",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// DÉTECTION DE FRAUDE INTELLIGENTE\n// Scores: 0-30 = OK, 30-60 = Suspect, 60+ = Bloqué\n// ============================================\nconst order = $input.first().json;\nlet score = 0;\nlet flags = [];\n\n// 1. Vérification email\nconst email = order.customer?.email || '';\nif (!email || !email.includes('@')) {\n  score += 25;\n  flags.push('EMAIL_INVALIDE');\n}\nif (email.includes('tempmail') || email.includes('guerrilla') || email.includes('throwaway') || email.includes('yopmail')) {\n  score += 30;\n  flags.push('EMAIL_JETABLE');\n}\n\n// 2. Incohérence de prix\nif (order.price_mismatch) {\n  score += 35;\n  flags.push('PRIX_INCOHERENT');\n}\n\n// 3. Montant anormalement élevé (> 10 000 MAD)\nif (order.calculated_total > 10000) {\n  score += 15;\n  flags.push('MONTANT_ELEVE');\n}\n\n// 4. Quantité suspecte (> 10 par article)\nconst highQty = (order.items || []).some(i => i.quantity > 10);\nif (highQty) {\n  score += 20;\n  flags.push('QUANTITE_SUSPECTE');\n}\n\n// 5. Adresse vide ou trop courte\nconst address = order.customer?.address || '';\nif (address.length < 10) {\n  score += 20;\n  flags.push('ADRESSE_INCOMPLETE');\n}\n\n// 6. Téléphone invalide\nconst phone = order.customer?.phone || '';\nif (phone.replace(/\\D/g, '').length < 8) {\n  score += 15;\n  flags.push('TELEPHONE_INVALIDE');\n}\n\n// 7. Nom suspect\nconst name = order.customer?.name || '';\nif (name.length < 3 || /test|fake|xxx|aaa|zzz/i.test(name)) {\n  score += 25;\n  flags.push('NOM_SUSPECT');\n}\n\n// Déterminer le verdict\nlet verdict = 'approved';\nif (score >= 60) verdict = 'blocked';\nelse if (score >= 30) verdict = 'review';\n\nreturn [{\n  json: {\n    ...order,\n    fraud_score: score,\n    fraud_flags: flags,\n    fraud_verdict: verdict\n  }\n}];"
+      },
+      "id": "code-fraud-detection",
+      "name": "3. Détection de Fraude",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "fraud-check-blocked",
+              "leftValue": "={{ $json.fraud_verdict }}",
+              "rightValue": "blocked",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "switch-fraud",
+      "name": "4. Fraude Détectée ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [920, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// COMMANDE BLOQUÉE POUR FRAUDE\n// ============================================\nconst order = $input.first().json;\n\nreturn [{\n  json: {\n    ...order,\n    status: 'blocked',\n    blocked_at: new Date().toISOString(),\n    block_reason: `Fraude détectée (score: ${order.fraud_score}). Flags: ${order.fraud_flags.join(', ')}`\n  }\n}];"
+      },
+      "id": "code-block-order",
+      "name": "5a. Bloquer Commande",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1180, 200]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "typeVersion": 4.2,
+        "tableName": {
+          "__rl": true,
+          "value": "orders",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": ["order_id"]
+        },
+        "options": {}
+      },
+      "id": "supabase-update-blocked",
+      "name": "5a-DB. Mettre à Jour Statut Bloqué",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [1420, 100],
+      "credentials": {
+        "supabaseApi": {
+          "id": "VOTRE_CREDENTIAL_ID",
+          "name": "Supabase MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@maisonnova.ma",
+        "subject": "🚨 ALERTE FRAUDE — Commande {{ $json.order_id }}",
+        "emailType": "html",
+        "html": "<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#f0f0f5;padding:30px;border-radius:16px;\">\n  <div style=\"text-align:center;margin-bottom:20px;\">\n    <h1 style=\"color:#FF4757;margin:0;\">🚨 ALERTE FRAUDE</h1>\n    <p style=\"color:#9898A8;font-size:14px;\">MAISON NOVA — Système Anti-Fraude</p>\n  </div>\n  <div style=\"background:#22222E;border-radius:10px;padding:20px;margin:20px 0;border-left:4px solid #FF4757;\">\n    <p><strong>Commande :</strong> {{ $json.order_id }}</p>\n    <p><strong>Score de fraude :</strong> <span style=\"color:#FF4757;font-weight:bold;\">{{ $json.fraud_score }}/100</span></p>\n    <p><strong>Signaux :</strong> {{ $json.fraud_flags }}</p>\n    <p><strong>Client :</strong> {{ $json.customer.name }} ({{ $json.customer.email }})</p>\n    <p><strong>Téléphone :</strong> {{ $json.customer.phone }}</p>\n    <p><strong>Adresse :</strong> {{ $json.customer.address }}</p>\n    <p><strong>Total :</strong> {{ $json.calculated_total }} {{ $json.currency }}</p>\n    <p><strong>Paiement :</strong> {{ $json.payment_method }}</p>\n  </div>\n  <p style=\"color:#FF4757;font-weight:bold;\">⛔ Cette commande a été automatiquement bloquée.</p>\n  <p style=\"color:#9898A8;font-size:12px;\">Vérifiez manuellement et débloquez si légitime depuis le dashboard.</p>\n</div>",
+        "options": {}
+      },
+      "id": "email-fraud-alert",
+      "name": "5a-Email. Alerte Admin Fraude",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1420, 280],
+      "credentials": {
+        "smtp": {
+          "id": "VOTRE_SMTP_ID",
+          "name": "SMTP MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "payment-check",
+              "leftValue": "={{ $json.payment_method }}",
+              "rightValue": "cod",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "switch-payment",
+      "name": "5b. Type de Paiement ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1180, 600]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// PAIEMENT À LA LIVRAISON (COD)\n// Valider automatiquement — paiement vérifié à la livraison\n// ============================================\nconst order = $input.first().json;\n\nreturn [{\n  json: {\n    ...order,\n    pay_status: 'cod_pending',\n    status: 'validated',\n    validated_at: new Date().toISOString(),\n    payment_note: 'Paiement à vérifier à la livraison'\n  }\n}];"
+      },
+      "id": "code-cod-validate",
+      "name": "6a. Valider COD",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1420, 500]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// PAIEMENT EN LIGNE (carte, paypal, virement)\n// Simuler la vérification du paiement\n// En production: intégrer Stripe/PayPal API\n// ============================================\nconst order = $input.first().json;\n\n// Simulation vérification paiement\n// En production, appeler l'API Stripe/PayPal ici\nconst paymentVerified = true; // Simulé\n\nreturn [{\n  json: {\n    ...order,\n    pay_status: paymentVerified ? 'confirmed' : 'failed',\n    status: paymentVerified ? 'validated' : 'payment_failed',\n    validated_at: paymentVerified ? new Date().toISOString() : null,\n    payment_note: paymentVerified ? 'Paiement en ligne confirmé' : 'Échec du paiement'\n  }\n}];"
+      },
+      "id": "code-online-validate",
+      "name": "6b. Vérifier Paiement En Ligne",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1420, 700]
+    },
+    {
+      "parameters": {
+        "mode": "passthrough",
+        "output": "main"
+      },
+      "id": "merge-payment",
+      "name": "7. Fusionner Flux Paiement",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1660, 600]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "payment-ok",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "validated",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "switch-payment-ok",
+      "name": "8. Paiement OK ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1900, 600]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.customer.email }}",
+        "subject": "❌ Échec de paiement — Commande {{ $json.order_id }}",
+        "emailType": "html",
+        "html": "<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#f0f0f5;padding:30px;border-radius:16px;\">\n  <div style=\"text-align:center;margin-bottom:20px;\">\n    <h1 style=\"color:#FF6B35;margin:0;\">MAISON NOVA</h1>\n    <p style=\"color:#9898A8;\">Artisanat marocain premium</p>\n  </div>\n  <div style=\"background:#22222E;border-radius:10px;padding:20px;border-left:4px solid #FF4757;\">\n    <h2 style=\"color:#FF4757;\">❌ Échec du paiement</h2>\n    <p>Bonjour {{ $json.customer.name }},</p>\n    <p>Votre paiement pour la commande <strong>{{ $json.order_id }}</strong> n'a pas pu être traité.</p>\n    <p>Veuillez réessayer ou choisir un autre mode de paiement.</p>\n  </div>\n  <p style=\"text-align:center;margin-top:20px;\"><a href=\"#\" style=\"background:linear-gradient(135deg,#FF6B35,#6C5CE7);color:#fff;padding:12px 30px;border-radius:25px;text-decoration:none;font-weight:600;\">Réessayer le Paiement</a></p>\n</div>",
+        "options": {}
+      },
+      "id": "email-payment-failed",
+      "name": "8a. Email Échec Paiement",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [2140, 800],
+      "credentials": {
+        "smtp": {
+          "id": "VOTRE_SMTP_ID",
+          "name": "SMTP MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// VÉRIFICATION DE STOCK EN TEMPS RÉEL\n// Vérifie que chaque article est disponible\n// ============================================\nconst order = $input.first().json;\nconst items = order.items || [];\n\n// NOTE: En production, interroger Supabase ici\n// pour vérifier le stock réel actuel\n// Simulation: on suppose que le stock est suffisant\nlet stockOk = true;\nlet outOfStockItems = [];\n\n// Placeholder pour vérification réelle\nfor (const item of items) {\n  // En production:\n  // const { data } = await supabase.from('products').select('stock').eq('id', item.product_id).single();\n  // if (!data || data.stock < item.quantity) { stockOk = false; outOfStockItems.push(item); }\n}\n\nreturn [{\n  json: {\n    ...order,\n    stock_verified: stockOk,\n    out_of_stock_items: outOfStockItems,\n    status: stockOk ? 'stock_verified' : 'out_of_stock',\n    stock_checked_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "code-check-stock",
+      "name": "9. Vérifier Stock",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2140, 500]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "stock-ok",
+              "leftValue": "={{ $json.stock_verified }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "switch-stock",
+      "name": "10. Stock OK ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2380, 500]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.customer.email }}",
+        "subject": "⚠️ Rupture de stock — Commande {{ $json.order_id }}",
+        "emailType": "html",
+        "html": "<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#f0f0f5;padding:30px;border-radius:16px;\">\n  <div style=\"text-align:center;margin-bottom:20px;\">\n    <h1 style=\"color:#FF6B35;\">MAISON NOVA</h1>\n  </div>\n  <div style=\"background:#22222E;border-radius:10px;padding:20px;border-left:4px solid #FFCE54;\">\n    <h2 style=\"color:#FFCE54;\">⚠️ Rupture de stock</h2>\n    <p>Bonjour {{ $json.customer.name }},</p>\n    <p>Certains articles de votre commande <strong>{{ $json.order_id }}</strong> ne sont plus disponibles.</p>\n    <p>Notre équipe vous contactera sous 24h pour proposer des alternatives.</p>\n  </div>\n</div>",
+        "options": {}
+      },
+      "id": "email-out-of-stock",
+      "name": "10a. Email Rupture Stock",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [2620, 700],
+      "credentials": {
+        "smtp": {
+          "id": "VOTRE_SMTP_ID",
+          "name": "SMTP MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// MISE À JOUR DU STOCK (Décrémentation)\n// ============================================\nconst order = $input.first().json;\n\n// Préparer les mises à jour de stock\nconst stockUpdates = (order.items || []).map(item => ({\n  product_id: item.product_id,\n  quantity_to_deduct: item.quantity\n}));\n\nreturn [{\n  json: {\n    ...order,\n    status: 'preparing',\n    stock_updates: stockUpdates,\n    stock_deducted_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "code-deduct-stock",
+      "name": "11. Décrémenter Stock",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2620, 400]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "typeVersion": 4.2,
+        "tableName": {
+          "__rl": true,
+          "value": "orders",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": ["order_id"]
+        },
+        "options": {}
+      },
+      "id": "supabase-update-preparing",
+      "name": "12-DB. Statut → Préparation",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2860, 300],
+      "credentials": {
+        "supabaseApi": {
+          "id": "VOTRE_CREDENTIAL_ID",
+          "name": "Supabase MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.customer.email }}",
+        "subject": "✅ Commande {{ $json.order_id }} confirmée — MAISON NOVA",
+        "emailType": "html",
+        "html": "<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#f0f0f5;padding:30px;border-radius:16px;\">\n  <div style=\"text-align:center;margin-bottom:20px;\">\n    <h1 style=\"color:#FF6B35;margin:0;\">MAISON NOVA</h1>\n    <p style=\"color:#9898A8;font-size:14px;\">Artisanat marocain premium</p>\n  </div>\n  <div style=\"text-align:center;margin:20px 0;\">\n    <span style=\"font-size:60px;\">✅</span>\n    <h2 style=\"color:#00D68F;margin:10px 0;\">Commande Confirmée !</h2>\n  </div>\n  <div style=\"background:#22222E;border-radius:10px;padding:20px;margin:20px 0;\">\n    <p><strong>N° Commande :</strong> <span style=\"color:#FF6B35;\">{{ $json.order_id }}</span></p>\n    <p><strong>Client :</strong> {{ $json.customer.name }}</p>\n    <p><strong>Total :</strong> <span style=\"color:#FF6B35;font-weight:bold;font-size:18px;\">{{ $json.calculated_total }} {{ $json.currency }}</span></p>\n    <p><strong>Paiement :</strong> {{ $json.payment_method }}</p>\n    <p><strong>Adresse :</strong> {{ $json.customer.address }}</p>\n  </div>\n  <div style=\"background:#22222E;border-radius:10px;padding:20px;margin:20px 0;\">\n    <h3 style=\"color:#6C5CE7;margin-top:0;\">📦 Suivi de votre commande</h3>\n    <div style=\"display:flex;justify-content:space-between;margin:15px 0;\">\n      <div style=\"text-align:center;\"><span style=\"color:#00D68F;\">●</span><br><small>Confirmée</small></div>\n      <div style=\"text-align:center;\"><span style=\"color:#9898A8;\">●</span><br><small>Préparation</small></div>\n      <div style=\"text-align:center;\"><span style=\"color:#9898A8;\">●</span><br><small>Expédié</small></div>\n      <div style=\"text-align:center;\"><span style=\"color:#9898A8;\">●</span><br><small>Livré</small></div>\n    </div>\n    <p style=\"color:#9898A8;font-size:13px;\">🚚 Livraison estimée : 3-5 jours ouvrés</p>\n  </div>\n  <div style=\"text-align:center;margin:25px 0;\">\n    <a href=\"#\" style=\"background:linear-gradient(135deg,#FF6B35,#6C5CE7);color:#fff;padding:14px 35px;border-radius:30px;text-decoration:none;font-weight:600;font-size:15px;\">Suivre ma Commande</a>\n  </div>\n  <div style=\"border-top:1px solid rgba(255,255,255,0.1);padding-top:20px;text-align:center;\">\n    <p style=\"color:#9898A8;font-size:12px;\">Merci pour votre confiance ! 🙏<br>MAISON NOVA — Artisanat marocain d'exception</p>\n    <p style=\"color:#9898A8;font-size:11px;\">📞 +212 5 22 00 00 00 · ✉ support@maisonnova.ma</p>\n  </div>\n</div>",
+        "options": {}
+      },
+      "id": "email-confirmation",
+      "name": "13. Email Confirmation Client",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [2860, 500],
+      "credentials": {
+        "smtp": {
+          "id": "VOTRE_SMTP_ID",
+          "name": "SMTP MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@maisonnova.ma",
+        "subject": "📦 Nouvelle commande à préparer — {{ $json.order_id }}",
+        "emailType": "html",
+        "html": "<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#f0f0f5;padding:30px;border-radius:16px;\">\n  <div style=\"text-align:center;margin-bottom:20px;\">\n    <h1 style=\"color:#FF6B35;margin:0;\">MAISON NOVA</h1>\n    <p style=\"color:#9898A8;\">Dashboard Admin — Nouvelle Commande</p>\n  </div>\n  <div style=\"background:#22222E;border-radius:10px;padding:20px;border-left:4px solid #00D68F;\">\n    <h2 style=\"color:#00D68F;margin-top:0;\">📦 Commande à préparer</h2>\n    <p><strong>ID :</strong> {{ $json.order_id }}</p>\n    <p><strong>Client :</strong> {{ $json.customer.name }}</p>\n    <p><strong>Email :</strong> {{ $json.customer.email }}</p>\n    <p><strong>Téléphone :</strong> {{ $json.customer.phone }}</p>\n    <p><strong>Adresse :</strong> {{ $json.customer.address }}</p>\n    <hr style=\"border-color:rgba(255,255,255,0.1);\">\n    <p><strong>Total :</strong> <span style=\"color:#FF6B35;font-size:18px;font-weight:bold;\">{{ $json.calculated_total }} {{ $json.currency }}</span></p>\n    <p><strong>Paiement :</strong> {{ $json.payment_method }} ({{ $json.pay_status }})</p>\n    <p><strong>Fraude Score :</strong> {{ $json.fraud_score }}/100 ✅</p>\n  </div>\n  <div style=\"text-align:center;margin-top:20px;\">\n    <a href=\"#\" style=\"background:#00D68F;color:#1a1a2e;padding:12px 30px;border-radius:25px;text-decoration:none;font-weight:600;\">Ouvrir le Dashboard</a>\n  </div>\n</div>",
+        "options": {}
+      },
+      "id": "email-admin-new-order",
+      "name": "14. Notifier Admin",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [2860, 700],
+      "credentials": {
+        "smtp": {
+          "id": "VOTRE_SMTP_ID",
+          "name": "SMTP MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// GÉNÉRATION DE FACTURE\n// ============================================\nconst order = $input.first().json;\nconst items = order.items || [];\n\nconst invoiceRows = items.map(item =>\n  `<tr><td style=\"padding:8px;border-bottom:1px solid rgba(255,255,255,0.1);\">${item.product_id}</td><td style=\"padding:8px;border-bottom:1px solid rgba(255,255,255,0.1);\">${item.quantity}</td><td style=\"padding:8px;border-bottom:1px solid rgba(255,255,255,0.1);\">${item.price} ${order.currency}</td><td style=\"padding:8px;border-bottom:1px solid rgba(255,255,255,0.1);font-weight:bold;\">${item.price * item.quantity} ${order.currency}</td></tr>`\n).join('');\n\nconst invoiceHtml = `\n<div style=\"font-family:Arial,sans-serif;max-width:700px;margin:0 auto;background:#fff;color:#1a1a2e;padding:40px;\">\n  <div style=\"display:flex;justify-content:space-between;align-items:center;margin-bottom:30px;border-bottom:3px solid #FF6B35;padding-bottom:20px;\">\n    <div>\n      <h1 style=\"color:#FF6B35;margin:0;font-size:28px;\">MAISON NOVA</h1>\n      <p style=\"color:#666;margin:5px 0;\">Artisanat marocain premium</p>\n    </div>\n    <div style=\"text-align:right;\">\n      <h2 style=\"margin:0;color:#1a1a2e;\">FACTURE</h2>\n      <p style=\"color:#666;margin:5px 0;\">N° ${order.order_id}</p>\n      <p style=\"color:#666;margin:5px 0;\">${new Date().toLocaleDateString('fr-FR')}</p>\n    </div>\n  </div>\n  \n  <div style=\"display:flex;justify-content:space-between;margin-bottom:30px;\">\n    <div>\n      <h3 style=\"color:#6C5CE7;\">Facturé à :</h3>\n      <p><strong>${order.customer.name}</strong></p>\n      <p>${order.customer.email}</p>\n      <p>${order.customer.phone}</p>\n      <p>${order.customer.address}</p>\n    </div>\n    <div style=\"text-align:right;\">\n      <h3 style=\"color:#6C5CE7;\">MAISON NOVA SARL</h3>\n      <p>123 Boulevard Mohammed V</p>\n      <p>Casablanca, Maroc</p>\n      <p>ICE: 000000000000000</p>\n    </div>\n  </div>\n  \n  <table style=\"width:100%;border-collapse:collapse;margin-bottom:20px;\">\n    <thead>\n      <tr style=\"background:#6C5CE7;color:#fff;\">\n        <th style=\"padding:10px;text-align:left;\">Produit</th>\n        <th style=\"padding:10px;text-align:left;\">Qté</th>\n        <th style=\"padding:10px;text-align:left;\">Prix Unit.</th>\n        <th style=\"padding:10px;text-align:left;\">Total</th>\n      </tr>\n    </thead>\n    <tbody>${invoiceRows}</tbody>\n  </table>\n  \n  <div style=\"text-align:right;background:#f5f5f7;padding:15px;border-radius:8px;\">\n    <p>Sous-total : <strong>${order.calculated_total} ${order.currency}</strong></p>\n    <p>Livraison : <strong style=\"color:#00D68F;\">Gratuite</strong></p>\n    <p>TVA (20%) : <strong>${Math.round(order.calculated_total * 0.2)} ${order.currency}</strong></p>\n    <hr>\n    <p style=\"font-size:22px;\">Total TTC : <strong style=\"color:#FF6B35;\">${Math.round(order.calculated_total * 1.2)} ${order.currency}</strong></p>\n  </div>\n  \n  <div style=\"margin-top:30px;padding-top:20px;border-top:1px solid #ddd;text-align:center;color:#999;font-size:12px;\">\n    <p>MAISON NOVA SARL · RC: 123456 · IF: 12345678 · ICE: 000000000000000</p>\n    <p>Merci pour votre confiance</p>\n  </div>\n</div>`;\n\nreturn [{\n  json: {\n    ...order,\n    invoice_html: invoiceHtml,\n    invoice_number: 'INV-' + order.order_id,\n    invoice_generated_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "code-generate-invoice",
+      "name": "15. Générer Facture",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3100, 400]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.customer.email }}",
+        "subject": "🧾 Votre facture — Commande {{ $json.order_id }}",
+        "emailType": "html",
+        "html": "={{ $json.invoice_html }}",
+        "options": {}
+      },
+      "id": "email-invoice",
+      "name": "16. Envoyer Facture",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [3340, 400],
+      "credentials": {
+        "smtp": {
+          "id": "VOTRE_SMTP_ID",
+          "name": "SMTP MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// PROGRAMMER LES RELANCES / LIVRAISON\n// Créer un planning de suivi\n// ============================================\nconst order = $input.first().json;\nconst now = new Date();\n\n// Estimation livraison: 3-5 jours ouvrés\nconst deliveryDate = new Date(now);\ndeliveryDate.setDate(deliveryDate.getDate() + 4);\n\n// Planning de suivi\nconst trackingPlan = [\n  { event: 'preparing', date: now.toISOString(), message: 'Commande en préparation' },\n  { event: 'shipped', date: new Date(now.getTime() + 24*60*60*1000).toISOString(), message: 'Commande expédiée' },\n  { event: 'in_transit', date: new Date(now.getTime() + 48*60*60*1000).toISOString(), message: 'En transit' },\n  { event: 'out_for_delivery', date: new Date(now.getTime() + 72*60*60*1000).toISOString(), message: 'En cours de livraison' },\n  { event: 'delivered', date: deliveryDate.toISOString(), message: 'Livré' }\n];\n\nreturn [{\n  json: {\n    ...order,\n    estimated_delivery: deliveryDate.toISOString(),\n    tracking_plan: trackingPlan,\n    tracking_id: 'TRK-' + Math.random().toString(36).substr(2,8).toUpperCase(),\n    status: 'preparing'\n  }\n}];"
+      },
+      "id": "code-delivery-planning",
+      "name": "17. Planifier Livraison",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3580, 400]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "typeVersion": 4.2,
+        "tableName": {
+          "__rl": true,
+          "value": "orders",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": ["order_id"]
+        },
+        "options": {}
+      },
+      "id": "supabase-final-update",
+      "name": "18-DB. Mise à Jour Finale",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [3820, 400],
+      "credentials": {
+        "supabaseApi": {
+          "id": "VOTRE_CREDENTIAL_ID",
+          "name": "Supabase MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": true,\n  \"order_id\": \"{{ $json.order_id }}\",\n  \"status\": \"{{ $json.status }}\",\n  \"message\": \"Commande traitée avec succès\",\n  \"tracking_id\": \"{{ $json.tracking_id }}\",\n  \"estimated_delivery\": \"{{ $json.estimated_delivery }}\"\n}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "id": "respond-success",
+      "name": "19. Réponse Succès",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [4060, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": false,\n  \"order_id\": \"{{ $json.order_id }}\",\n  \"status\": \"{{ $json.status }}\",\n  \"message\": \"Commande bloquée — {{ $json.block_reason || 'Motif non spécifié' }}\"\n}",
+        "options": {
+          "responseCode": 403,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "id": "respond-blocked",
+      "name": "Réponse Bloquée",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1700, 200]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": false,\n  \"order_id\": \"{{ $json.order_id }}\",\n  \"status\": \"payment_failed\",\n  \"message\": \"Échec du paiement\"\n}",
+        "options": {
+          "responseCode": 402,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "id": "respond-payment-failed",
+      "name": "Réponse Paiement Échoué",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2380, 800]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": false,\n  \"order_id\": \"{{ $json.order_id }}\",\n  \"status\": \"out_of_stock\",\n  \"message\": \"Rupture de stock pour certains articles\"\n}",
+        "options": {
+          "responseCode": 409,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "id": "respond-out-of-stock",
+      "name": "Réponse Rupture Stock",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2860, 900]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "orderflow/status-update",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-status-update",
+      "name": "Webhook — Mise à Jour Statut",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 1000],
+      "webhookId": "orderflow-status"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// TRAITER LA MISE À JOUR DE STATUT\n// Permet au dashboard admin de changer le statut\n// ============================================\nconst input = $input.first().json;\nconst orderId = input.order_id;\nconst newStatus = input.status; // shipped, delivered, cancelled, refunded\nconst note = input.note || '';\n\nconst statusMessages = {\n  shipped: '📦 Votre commande a été expédiée !',\n  in_transit: '🚚 Votre commande est en transit.',\n  out_for_delivery: '🏠 Votre commande est en cours de livraison.',\n  delivered: '✅ Votre commande a été livrée !',\n  cancelled: '❌ Votre commande a été annulée.',\n  refunded: '💰 Votre remboursement a été traité.'\n};\n\nreturn [{\n  json: {\n    order_id: orderId,\n    status: newStatus,\n    status_message: statusMessages[newStatus] || 'Statut mis à jour.',\n    updated_at: new Date().toISOString(),\n    note: note,\n    customer_email: input.customer_email || ''\n  }\n}];"
+      },
+      "id": "code-process-status",
+      "name": "Traiter Mise à Jour",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 1000]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "typeVersion": 4.2,
+        "tableName": {
+          "__rl": true,
+          "value": "orders",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": ["order_id"]
+        },
+        "options": {}
+      },
+      "id": "supabase-status-update",
+      "name": "DB — Mise à Jour Statut",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [680, 1000],
+      "credentials": {
+        "supabaseApi": {
+          "id": "VOTRE_CREDENTIAL_ID",
+          "name": "Supabase MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-email",
+              "leftValue": "={{ $json.customer_email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "switch-has-email",
+      "name": "Email Client Fourni ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [920, 1000]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.customer_email }}",
+        "subject": "{{ $json.status_message }} — Commande {{ $json.order_id }}",
+        "emailType": "html",
+        "html": "<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#f0f0f5;padding:30px;border-radius:16px;\">\n  <div style=\"text-align:center;margin-bottom:20px;\">\n    <h1 style=\"color:#FF6B35;margin:0;\">MAISON NOVA</h1>\n  </div>\n  <div style=\"background:#22222E;border-radius:10px;padding:20px;text-align:center;\">\n    <p style=\"font-size:40px;margin:10px 0;\">{{ $json.status === 'delivered' ? '✅' : $json.status === 'shipped' ? '📦' : $json.status === 'cancelled' ? '❌' : '🚚' }}</p>\n    <h2>{{ $json.status_message }}</h2>\n    <p style=\"color:#9898A8;\">Commande : <strong style=\"color:#FF6B35;\">{{ $json.order_id }}</strong></p>\n    <p style=\"color:#9898A8;font-size:13px;\">{{ $json.note }}</p>\n  </div>\n  <div style=\"text-align:center;margin-top:20px;\">\n    <a href=\"#\" style=\"background:linear-gradient(135deg,#FF6B35,#6C5CE7);color:#fff;padding:12px 30px;border-radius:25px;text-decoration:none;font-weight:600;\">Voir les Détails</a>\n  </div>\n</div>",
+        "options": {}
+      },
+      "id": "email-status-update",
+      "name": "Email Notification Statut",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1180, 900],
+      "credentials": {
+        "smtp": {
+          "id": "VOTRE_SMTP_ID",
+          "name": "SMTP MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 24
+            }
+          ]
+        }
+      },
+      "id": "schedule-daily",
+      "name": "CRON — Rapport Quotidien",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 1400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// RAPPORT QUOTIDIEN AUTOMATIQUE\n// Résumé des commandes du jour\n// ============================================\nconst now = new Date();\nconst today = now.toISOString().split('T')[0];\n\n// En production, ces données viennent de Supabase\nconst report = {\n  date: today,\n  total_orders: 0,\n  total_revenue: 0,\n  pending_orders: 0,\n  shipped_orders: 0,\n  cancelled_orders: 0,\n  fraud_blocked: 0,\n  low_stock_products: [],\n  top_products: [],\n  generated_at: now.toISOString()\n};\n\nreturn [{ json: report }];"
+      },
+      "id": "code-daily-report",
+      "name": "Générer Rapport",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 1400]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@maisonnova.ma",
+        "subject": "📊 Rapport quotidien — MAISON NOVA ({{ $json.date }})",
+        "emailType": "html",
+        "html": "<div style=\"font-family:Arial,sans-serif;max-width:700px;margin:0 auto;background:#1a1a2e;color:#f0f0f5;padding:30px;border-radius:16px;\">\n  <div style=\"text-align:center;margin-bottom:20px;\">\n    <h1 style=\"color:#FF6B35;margin:0;\">MAISON NOVA</h1>\n    <p style=\"color:#9898A8;\">📊 Rapport Quotidien — {{ $json.date }}</p>\n  </div>\n  <div style=\"display:grid;grid-template-columns:1fr 1fr 1fr;gap:15px;margin:20px 0;\">\n    <div style=\"background:#22222E;border-radius:10px;padding:20px;text-align:center;\">\n      <p style=\"color:#FF6B35;font-size:28px;font-weight:bold;margin:0;\">{{ $json.total_orders }}</p>\n      <p style=\"color:#9898A8;font-size:13px;\">Commandes</p>\n    </div>\n    <div style=\"background:#22222E;border-radius:10px;padding:20px;text-align:center;\">\n      <p style=\"color:#00D68F;font-size:28px;font-weight:bold;margin:0;\">{{ $json.total_revenue }} MAD</p>\n      <p style=\"color:#9898A8;font-size:13px;\">Chiffre d'affaires</p>\n    </div>\n    <div style=\"background:#22222E;border-radius:10px;padding:20px;text-align:center;\">\n      <p style=\"color:#FF4757;font-size:28px;font-weight:bold;margin:0;\">{{ $json.fraud_blocked }}</p>\n      <p style=\"color:#9898A8;font-size:13px;\">Fraudes bloquées</p>\n    </div>\n  </div>\n  <div style=\"background:#22222E;border-radius:10px;padding:20px;margin:20px 0;\">\n    <h3 style=\"color:#6C5CE7;\">Statuts des commandes</h3>\n    <p>⏳ En attente : {{ $json.pending_orders }}</p>\n    <p>📦 Expédiées : {{ $json.shipped_orders }}</p>\n    <p>❌ Annulées : {{ $json.cancelled_orders }}</p>\n  </div>\n  <p style=\"text-align:center;color:#9898A8;font-size:12px;\">Rapport généré le {{ $json.generated_at }}</p>\n</div>",
+        "options": {}
+      },
+      "id": "email-daily-report",
+      "name": "Envoyer Rapport Admin",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [680, 1400],
+      "credentials": {
+        "smtp": {
+          "id": "VOTRE_SMTP_ID",
+          "name": "SMTP MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "orderflow/stock-alert",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-stock-alert",
+      "name": "Webhook — Alerte Stock",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 1700],
+      "webhookId": "orderflow-stock"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// TRAITER ALERTE STOCK BAS\n// Déclenché quand un produit passe sous le seuil\n// ============================================\nconst input = $input.first().json;\n\nreturn [{\n  json: {\n    product_id: input.product_id,\n    product_name: input.product_name || 'Produit inconnu',\n    current_stock: input.current_stock || 0,\n    threshold: input.threshold || 5,\n    alert_type: (input.current_stock || 0) === 0 ? 'OUT_OF_STOCK' : 'LOW_STOCK',\n    alerted_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "code-stock-alert",
+      "name": "Analyser Stock",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 1700]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@maisonnova.ma",
+        "subject": "{{ $json.alert_type === 'OUT_OF_STOCK' ? '🔴 RUPTURE' : '🟡 Stock faible' }} — {{ $json.product_name }}",
+        "emailType": "html",
+        "html": "<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#f0f0f5;padding:30px;border-radius:16px;\">\n  <div style=\"text-align:center;margin-bottom:20px;\">\n    <h1 style=\"color:#FF6B35;\">MAISON NOVA</h1>\n    <p style=\"color:#9898A8;\">⚠️ Alerte Stock</p>\n  </div>\n  <div style=\"background:#22222E;border-radius:10px;padding:20px;border-left:4px solid {{ $json.alert_type === 'OUT_OF_STOCK' ? '#FF4757' : '#FFCE54' }};\">\n    <h2 style=\"color:{{ $json.alert_type === 'OUT_OF_STOCK' ? '#FF4757' : '#FFCE54' }};margin-top:0;\">{{ $json.alert_type === 'OUT_OF_STOCK' ? '🔴 RUPTURE DE STOCK' : '🟡 STOCK FAIBLE' }}</h2>\n    <p><strong>Produit :</strong> {{ $json.product_name }} ({{ $json.product_id }})</p>\n    <p><strong>Stock actuel :</strong> <span style=\"color:#FF4757;font-weight:bold;font-size:22px;\">{{ $json.current_stock }}</span></p>\n    <p><strong>Seuil d'alerte :</strong> {{ $json.threshold }}</p>\n  </div>\n  <p style=\"text-align:center;margin-top:20px;\"><a href=\"#\" style=\"background:#FF6B35;color:#fff;padding:12px 30px;border-radius:25px;text-decoration:none;font-weight:bold;\">Gérer le Stock →</a></p>\n</div>",
+        "options": {}
+      },
+      "id": "email-stock-alert",
+      "name": "Email Alerte Stock",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [680, 1700],
+      "credentials": {
+        "smtp": {
+          "id": "VOTRE_SMTP_ID",
+          "name": "SMTP MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "orderflow/customer-upsert",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-customer",
+      "name": "Webhook — Upsert Client",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 2000],
+      "webhookId": "orderflow-customer"
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "typeVersion": 4.2,
+        "tableName": {
+          "__rl": true,
+          "value": "customers",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": ["email"]
+        },
+        "options": {}
+      },
+      "id": "supabase-upsert-customer",
+      "name": "DB — Upsert Client",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [440, 2000],
+      "credentials": {
+        "supabaseApi": {
+          "id": "VOTRE_CREDENTIAL_ID",
+          "name": "Supabase MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"llama3.2\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Tu es un analyste anti-fraude expert pour MAISON NOVA, boutique e-commerce marocaine. Analyse cette commande et donne un verdict: APPROUVER, SURVEILLER ou BLOQUER. Explique brièvement tes raisons en 2-3 phrases maximum. Réponds en JSON: {verdict, raison, niveau_risque}\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Commande {{ $json.order_id }}: Client {{ $json.customer.name }} ({{ $json.customer.email }}), Tél: {{ $json.customer.phone }}, Adresse: {{ $json.customer.address }}, Total: {{ $json.calculated_total }} {{ $json.currency }}, Paiement: {{ $json.payment_method }}, Score fraude règles: {{ $json.fraud_score }}/100, Flags: {{ $json.fraud_flags }}\"\n    }\n  ],\n  \"stream\": false,\n  \"options\": {\n    \"temperature\": 0.3\n  }\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "ollama-fraud-analysis",
+      "name": "🤖 IA — Analyse Fraude Avancée",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [780, 200],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// TRAITER LA RÉPONSE OLLAMA FRAUDE\n// Combiner l'analyse IA avec les règles métier\n// ============================================\nconst order = $('3. Détection de Fraude').first().json;\nlet aiAnalysis = {};\n\ntry {\n  const ollamaResponse = $input.first().json;\n  const content = ollamaResponse.message?.content || ollamaResponse.response || '';\n  // Tenter de parser le JSON\n  const jsonMatch = content.match(/\\{[^}]+\\}/);\n  if (jsonMatch) {\n    aiAnalysis = JSON.parse(jsonMatch[0]);\n  } else {\n    aiAnalysis = { verdict: 'SURVEILLER', raison: content, niveau_risque: 'moyen' };\n  }\n} catch(e) {\n  aiAnalysis = { verdict: 'SURVEILLER', raison: 'Analyse IA indisponible, verdict basé sur règles uniquement', niveau_risque: 'inconnu' };\n}\n\n// Combiner: si l'IA dit BLOQUER et le score est > 40, on bloque\nlet finalVerdict = order.fraud_verdict;\nif (aiAnalysis.verdict === 'BLOQUER' && order.fraud_score >= 40) {\n  finalVerdict = 'blocked';\n} else if (aiAnalysis.verdict === 'APPROUVER' && order.fraud_score < 50) {\n  finalVerdict = 'approved';\n}\n\nreturn [{\n  json: {\n    ...order,\n    fraud_verdict: finalVerdict,\n    ai_fraud_analysis: aiAnalysis\n  }\n}];"
+      },
+      "id": "code-merge-fraud-ai",
+      "name": "Fusionner Analyse IA + Règles",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"llama3.2\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Tu es Nova, l'assistante IA de MAISON NOVA, boutique d'artisanat marocain premium. Génère un message de confirmation de commande personnalisé, chaleureux et professionnel en français. Le message doit: 1) Remercier le client par son prénom, 2) Résumer sa commande, 3) Indiquer le délai de livraison (3-5 jours), 4) Ajouter une touche personnelle liée aux produits achetés. Format: texte HTML court (3-4 paragraphes max), sans balises <html> ou <body>, juste le contenu.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Commande {{ $json.order_id }} pour {{ $json.customer.name }}, articles: {{ JSON.stringify($json.items) }}, total: {{ $json.calculated_total }} {{ $json.currency }}, livraison à {{ $json.customer.address }}\"\n    }\n  ],\n  \"stream\": false,\n  \"options\": {\n    \"temperature\": 0.7\n  }\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "ollama-personalize-email",
+      "name": "🤖 IA — Personnaliser Email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2860, 1000],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// PRÉPARER L'EMAIL PERSONNALISÉ PAR L'IA\n// ============================================\nconst order = $('11. Décrémenter Stock').first().json;\nlet aiMessage = '';\n\ntry {\n  const ollamaResponse = $input.first().json;\n  aiMessage = ollamaResponse.message?.content || ollamaResponse.response || '';\n} catch(e) {\n  aiMessage = `<p>Bonjour ${order.customer.name},</p><p>Merci pour votre commande chez MAISON NOVA ! Votre commande <strong>${order.order_id}</strong> d'un montant de <strong>${order.calculated_total} ${order.currency}</strong> est en cours de préparation.</p><p>Livraison estimée : 3-5 jours ouvrés.</p>`;\n}\n\nreturn [{\n  json: {\n    ...order,\n    ai_personalized_message: aiMessage\n  }\n}];"
+      },
+      "id": "code-format-ai-email",
+      "name": "Formater Email IA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3100, 1000]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.customer.email }}",
+        "subject": "💝 Merci {{ $json.customer.name }} ! Commande {{ $json.order_id }} — MAISON NOVA",
+        "emailType": "html",
+        "html": "<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#f0f0f5;padding:30px;border-radius:16px;\">\n  <div style=\"text-align:center;margin-bottom:20px;\">\n    <h1 style=\"color:#FF6B35;margin:0;\">MAISON NOVA</h1>\n    <p style=\"color:#9898A8;font-size:12px;\">✨ Message personnalisé par Nova IA</p>\n  </div>\n  <div style=\"background:#22222E;border-radius:10px;padding:20px;margin:20px 0;line-height:1.7;\">\n    {{ $json.ai_personalized_message }}\n  </div>\n  <div style=\"text-align:center;margin:25px 0;\">\n    <a href=\"#\" style=\"background:linear-gradient(135deg,#FF6B35,#6C5CE7);color:#fff;padding:14px 35px;border-radius:30px;text-decoration:none;font-weight:600;\">Suivre ma Commande</a>\n  </div>\n  <div style=\"border-top:1px solid rgba(255,255,255,0.1);padding-top:15px;text-align:center;color:#9898A8;font-size:11px;\">\n    <p>MAISON NOVA · Artisanat marocain d'exception 🇲🇦</p>\n  </div>\n</div>",
+        "options": {}
+      },
+      "id": "email-ai-personalized",
+      "name": "📧 Email IA Personnalisé",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [3340, 1000],
+      "credentials": {
+        "smtp": {
+          "id": "VOTRE_SMTP_ID",
+          "name": "SMTP MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"llama3.2\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Tu es un expert e-commerce pour MAISON NOVA (artisanat marocain). Un client a commandé des articles en rupture de stock. Suggère 3 alternatives pertinentes de notre catalogue en expliquant pourquoi. Sois concis et convaincant. Réponds en HTML simple (paragraphes et listes) pour un email.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Articles en rupture: {{ JSON.stringify($json.out_of_stock_items) }}. Catalogue disponible: Vase Argile Brute (380 MAD, Décoration), Coussin Berbère (290 MAD, Textile), Bougie Ambre & Oud (160 MAD, Bien-être), Plateau Laiton (520 MAD, Artisanat), Panier Osier (220 MAD, Décoration), Tapis Kilim (890 MAD, Textile), Diffuseur Céramique (195 MAD, Bien-être), Théière Traditionnelle (450 MAD, Cuisine), Miroir Doré (650 MAD, Décoration), Set Cuisine (320 MAD, Cuisine), Lampe de Table (280 MAD, Décoration).\"\n    }\n  ],\n  \"stream\": false,\n  \"options\": {\n    \"temperature\": 0.6\n  }\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "ollama-recommend-products",
+      "name": "🤖 IA — Recommander Alternatives",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2620, 900],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// PRÉPARER L'EMAIL AVEC RECOMMANDATIONS IA\n// ============================================\nconst order = $('10. Stock OK ?').first().json;\nlet recommendations = '<p>Voici quelques alternatives que nous vous proposons :</p>';\n\ntry {\n  const ollamaResponse = $input.first().json;\n  recommendations = ollamaResponse.message?.content || ollamaResponse.response || recommendations;\n} catch(e) {}\n\nreturn [{\n  json: {\n    ...order,\n    ai_recommendations: recommendations\n  }\n}];"
+      },
+      "id": "code-format-recommendations",
+      "name": "Formater Recommandations IA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2860, 1100]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.customer.email }}",
+        "subject": "💡 Alternatives pour votre commande {{ $json.order_id }} — MAISON NOVA",
+        "emailType": "html",
+        "html": "<div style=\"font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#1a1a2e;color:#f0f0f5;padding:30px;border-radius:16px;\">\n  <div style=\"text-align:center;margin-bottom:20px;\">\n    <h1 style=\"color:#FF6B35;\">MAISON NOVA</h1>\n    <p style=\"color:#9898A8;font-size:12px;\">🤖 Recommandations personnalisées par Nova IA</p>\n  </div>\n  <div style=\"background:#22222E;border-radius:10px;padding:20px;margin:20px 0;border-left:4px solid #6C5CE7;\">\n    <h2 style=\"color:#6C5CE7;margin-top:0;\">💡 Nos suggestions pour vous</h2>\n    <p>Bonjour {{ $json.customer.name }},</p>\n    <p>Certains articles de votre commande sont temporairement indisponibles. Notre IA Nova a sélectionné ces alternatives pour vous :</p>\n    <div style=\"margin-top:15px;\">{{ $json.ai_recommendations }}</div>\n  </div>\n  <div style=\"text-align:center;margin-top:20px;\">\n    <a href=\"#\" style=\"background:linear-gradient(135deg,#6C5CE7,#FF6B35);color:#fff;padding:12px 30px;border-radius:25px;text-decoration:none;font-weight:600;\">Découvrir les Alternatives →</a>\n  </div>\n</div>",
+        "options": {}
+      },
+      "id": "email-ai-recommendations",
+      "name": "📧 Email Recommandations IA",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [3100, 1100],
+      "credentials": {
+        "smtp": {
+          "id": "VOTRE_SMTP_ID",
+          "name": "SMTP MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"llama3.2\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Tu es un analyste business IA pour MAISON NOVA. Analyse le rapport quotidien et donne: 1) Un résumé exécutif en 2 phrases, 2) Les 3 points clés, 3) Une recommandation actionnable. Utilise format HTML simple. Sois concis et orienté action.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Rapport du {{ $json.date }}: {{ $json.total_orders }} commandes, CA: {{ $json.total_revenue }} MAD, En attente: {{ $json.pending_orders }}, Expédiées: {{ $json.shipped_orders }}, Annulées: {{ $json.cancelled_orders }}, Fraudes bloquées: {{ $json.fraud_blocked }}\"\n    }\n  ],\n  \"stream\": false,\n  \"options\": {\n    \"temperature\": 0.5\n  }\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "ollama-daily-insights",
+      "name": "🤖 IA — Insights Quotidiens",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 1200],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// COMBINER RAPPORT + ANALYSE IA\n// ============================================\nconst report = $('Générer Rapport').first().json;\nlet aiInsights = '<p>Analyse IA non disponible.</p>';\n\ntry {\n  const ollamaResponse = $input.first().json;\n  aiInsights = ollamaResponse.message?.content || ollamaResponse.response || aiInsights;\n} catch(e) {}\n\nreturn [{\n  json: {\n    ...report,\n    ai_insights: aiInsights\n  }\n}];"
+      },
+      "id": "code-merge-report-ai",
+      "name": "Fusionner Rapport + IA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 1200]
+    },
+    {
+      "parameters": {
+        "sendTo": "admin@maisonnova.ma",
+        "subject": "🧠 Rapport IA Quotidien — MAISON NOVA ({{ $json.date }})",
+        "emailType": "html",
+        "html": "<div style=\"font-family:Arial,sans-serif;max-width:700px;margin:0 auto;background:#1a1a2e;color:#f0f0f5;padding:30px;border-radius:16px;\">\n  <div style=\"text-align:center;margin-bottom:20px;\">\n    <h1 style=\"color:#FF6B35;margin:0;\">MAISON NOVA</h1>\n    <p style=\"color:#9898A8;\">🧠 Rapport Intelligent — {{ $json.date }}</p>\n    <p style=\"color:#6C5CE7;font-size:11px;\">Analyse propulsée par Ollama IA (llama3.2)</p>\n  </div>\n  <div style=\"display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin:20px 0;\">\n    <div style=\"background:#22222E;border-radius:10px;padding:18px;text-align:center;\">\n      <p style=\"color:#FF6B35;font-size:26px;font-weight:bold;margin:0;\">{{ $json.total_orders }}</p>\n      <p style=\"color:#9898A8;font-size:12px;\">Commandes</p>\n    </div>\n    <div style=\"background:#22222E;border-radius:10px;padding:18px;text-align:center;\">\n      <p style=\"color:#00D68F;font-size:26px;font-weight:bold;margin:0;\">{{ $json.total_revenue }} MAD</p>\n      <p style=\"color:#9898A8;font-size:12px;\">Chiffre d'affaires</p>\n    </div>\n    <div style=\"background:#22222E;border-radius:10px;padding:18px;text-align:center;\">\n      <p style=\"color:#FF4757;font-size:26px;font-weight:bold;margin:0;\">{{ $json.fraud_blocked }}</p>\n      <p style=\"color:#9898A8;font-size:12px;\">Fraudes bloquées</p>\n    </div>\n  </div>\n  <div style=\"background:#22222E;border-radius:10px;padding:20px;margin:20px 0;border-left:4px solid #6C5CE7;\">\n    <h3 style=\"color:#6C5CE7;margin-top:0;\">🧠 Analyse IA</h3>\n    <div style=\"line-height:1.7;\">{{ $json.ai_insights }}</div>\n  </div>\n  <div style=\"background:#22222E;border-radius:10px;padding:20px;margin:20px 0;\">\n    <h3 style=\"color:#FFCE54;\">📊 Détails</h3>\n    <p>⏳ En attente : {{ $json.pending_orders }}</p>\n    <p>📦 Expédiées : {{ $json.shipped_orders }}</p>\n    <p>❌ Annulées : {{ $json.cancelled_orders }}</p>\n  </div>\n</div>",
+        "options": {}
+      },
+      "id": "email-ai-report",
+      "name": "📧 Rapport IA Admin",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1180, 1200],
+      "credentials": {
+        "smtp": {
+          "id": "VOTRE_SMTP_ID",
+          "name": "SMTP MAISON NOVA"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "orderflow/ai-support",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-ai-support",
+      "name": "Webhook — Support Client IA",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 2300],
+      "webhookId": "orderflow-ai-support"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// PRÉPARER LE CONTEXTE POUR LE CHATBOT IA\n// ============================================\nconst input = $input.first().json;\nconst userMessage = input.message || '';\nconst conversationHistory = input.history || [];\nconst customerEmail = input.customer_email || '';\n\n// Contexte produits\nconst catalogContext = 'Produits disponibles: Vase Argile (380 MAD), Coussin Berbère (290 MAD), Bougie Ambre (160 MAD), Plateau Laiton (520 MAD), Panier Osier (220 MAD), Tapis Kilim (890 MAD), Diffuseur Céramique (195 MAD), Théière (450 MAD), Miroir Doré (650 MAD), Set Cuisine (320 MAD), Lampe de Table (280 MAD).';\n\nreturn [{\n  json: {\n    user_message: userMessage,\n    conversation_history: conversationHistory,\n    customer_email: customerEmail,\n    catalog_context: catalogContext\n  }\n}];"
+      },
+      "id": "code-prepare-chat",
+      "name": "Préparer Contexte Chat",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 2300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"llama3.2\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Tu es Nova, l'assistante IA de MAISON NOVA, boutique en ligne d'artisanat marocain premium. Tu es chaleureuse, professionnelle et concise. Tu réponds en français. Tu peux: 1) Aider à trouver des produits, 2) Informer sur les prix/stock, 3) Expliquer les livraisons (gratuite, 3-5 jours au Maroc), 4) Gérer les retours (30 jours), 5) Informer sur les paiements (carte, PayPal, COD, virement). {{ $json.catalog_context }}\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"{{ $json.user_message }}\"\n    }\n  ],\n  \"stream\": false,\n  \"options\": {\n    \"temperature\": 0.7\n  }\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "ollama-chatbot",
+      "name": "🤖 IA — Chatbot Support",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 2300],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// FORMATER LA RÉPONSE DU CHATBOT\n// ============================================\nlet reply = 'Désolé, je ne suis pas disponible actuellement. Contactez-nous à support@maisonnova.ma.';\n\ntry {\n  const ollamaResponse = $input.first().json;\n  reply = ollamaResponse.message?.content || ollamaResponse.response || reply;\n} catch(e) {}\n\nreturn [{\n  json: {\n    success: true,\n    reply: reply,\n    model: 'llama3.2',\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "code-format-chat-response",
+      "name": "Formater Réponse Chat",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 2300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "id": "respond-chatbot",
+      "name": "Réponse Chatbot",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1180, 2300]
+    }
+  ],
+  "connections": {
+    "1. Webhook — Nouvelle Commande": {
+      "main": [
+        [
+          {
+            "node": "2. Enrichir & Normaliser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Enrichir & Normaliser": {
+      "main": [
+        [
+          {
+            "node": "3. Détection de Fraude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Détection de Fraude": {
+      "main": [
+        [
+          {
+            "node": "🤖 IA — Analyse Fraude Avancée",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 IA — Analyse Fraude Avancée": {
+      "main": [
+        [
+          {
+            "node": "Fusionner Analyse IA + Règles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fusionner Analyse IA + Règles": {
+      "main": [
+        [
+          {
+            "node": "4. Fraude Détectée ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Fraude Détectée ?": {
+      "main": [
+        [
+          {
+            "node": "5a. Bloquer Commande",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5b. Type de Paiement ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5a. Bloquer Commande": {
+      "main": [
+        [
+          {
+            "node": "5a-DB. Mettre à Jour Statut Bloqué",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "5a-Email. Alerte Admin Fraude",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Réponse Bloquée",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5b. Type de Paiement ?": {
+      "main": [
+        [
+          {
+            "node": "6a. Valider COD",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "6b. Vérifier Paiement En Ligne",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6a. Valider COD": {
+      "main": [
+        [
+          {
+            "node": "7. Fusionner Flux Paiement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6b. Vérifier Paiement En Ligne": {
+      "main": [
+        [
+          {
+            "node": "7. Fusionner Flux Paiement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7. Fusionner Flux Paiement": {
+      "main": [
+        [
+          {
+            "node": "8. Paiement OK ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8. Paiement OK ?": {
+      "main": [
+        [
+          {
+            "node": "9. Vérifier Stock",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "8a. Email Échec Paiement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8a. Email Échec Paiement": {
+      "main": [
+        [
+          {
+            "node": "Réponse Paiement Échoué",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "9. Vérifier Stock": {
+      "main": [
+        [
+          {
+            "node": "10. Stock OK ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10. Stock OK ?": {
+      "main": [
+        [
+          {
+            "node": "11. Décrémenter Stock",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "10a. Email Rupture Stock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10a. Email Rupture Stock": {
+      "main": [
+        [
+          {
+            "node": "🤖 IA — Recommander Alternatives",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 IA — Recommander Alternatives": {
+      "main": [
+        [
+          {
+            "node": "Formater Recommandations IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formater Recommandations IA": {
+      "main": [
+        [
+          {
+            "node": "📧 Email Recommandations IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📧 Email Recommandations IA": {
+      "main": [
+        [
+          {
+            "node": "Réponse Rupture Stock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11. Décrémenter Stock": {
+      "main": [
+        [
+          {
+            "node": "12-DB. Statut → Préparation",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "13. Email Confirmation Client",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "14. Notifier Admin",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🤖 IA — Personnaliser Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 IA — Personnaliser Email": {
+      "main": [
+        [
+          {
+            "node": "Formater Email IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formater Email IA": {
+      "main": [
+        [
+          {
+            "node": "📧 Email IA Personnalisé",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12-DB. Statut → Préparation": {
+      "main": [
+        [
+          {
+            "node": "15. Générer Facture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "15. Générer Facture": {
+      "main": [
+        [
+          {
+            "node": "16. Envoyer Facture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "16. Envoyer Facture": {
+      "main": [
+        [
+          {
+            "node": "17. Planifier Livraison",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "17. Planifier Livraison": {
+      "main": [
+        [
+          {
+            "node": "18-DB. Mise à Jour Finale",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "18-DB. Mise à Jour Finale": {
+      "main": [
+        [
+          {
+            "node": "19. Réponse Succès",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Mise à Jour Statut": {
+      "main": [
+        [
+          {
+            "node": "Traiter Mise à Jour",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Traiter Mise à Jour": {
+      "main": [
+        [
+          {
+            "node": "DB — Mise à Jour Statut",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DB — Mise à Jour Statut": {
+      "main": [
+        [
+          {
+            "node": "Email Client Fourni ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Client Fourni ?": {
+      "main": [
+        [
+          {
+            "node": "Email Notification Statut",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "CRON — Rapport Quotidien": {
+      "main": [
+        [
+          {
+            "node": "Générer Rapport",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Générer Rapport": {
+      "main": [
+        [
+          {
+            "node": "Envoyer Rapport Admin",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🤖 IA — Insights Quotidiens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 IA — Insights Quotidiens": {
+      "main": [
+        [
+          {
+            "node": "Fusionner Rapport + IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fusionner Rapport + IA": {
+      "main": [
+        [
+          {
+            "node": "📧 Rapport IA Admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Alerte Stock": {
+      "main": [
+        [
+          {
+            "node": "Analyser Stock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyser Stock": {
+      "main": [
+        [
+          {
+            "node": "Email Alerte Stock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Upsert Client": {
+      "main": [
+        [
+          {
+            "node": "DB — Upsert Client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Support Client IA": {
+      "main": [
+        [
+          {
+            "node": "Préparer Contexte Chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer Contexte Chat": {
+      "main": [
+        [
+          {
+            "node": "🤖 IA — Chatbot Support",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 IA — Chatbot Support": {
+      "main": [
+        [
+          {
+            "node": "Formater Réponse Chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formater Réponse Chat": {
+      "main": [
+        [
+          {
+            "node": "Réponse Chatbot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "MAISON NOVA",
+      "createdAt": "2026-04-12T15:00:00.000Z",
+      "updatedAt": "2026-04-12T15:00:00.000Z"
+    },
+    {
+      "name": "E-commerce Automation",
+      "createdAt": "2026-04-12T15:00:00.000Z",
+      "updatedAt": "2026-04-12T15:00:00.000Z"
+    }
+  ],
+  "triggerCount": 5,
+  "pinData": {}
+}
