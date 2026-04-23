@@ -1,0 +1,161 @@
+Division du workflow en parties et prompts associés
+Pour une construction modulaire, le workflow global est découpé en 10 blocs fonctionnels. Chaque bloc peut être un sous-workflow n8n distinct, déclenché par un webhook ou un événement interne.
+
+1. Module « Prise de commande et validation des champs »
+Prompt :
+
+Crée un workflow n8n nommé Order_Intake_Validation qui expose un webhook POST /order. Il reçoit un JSON contenant les champs de commande : customer_name, customer_email, customer_phone, shipping_address, items (tableau de {product_id, quantity}), payment_method (valeurs : card, paypal, cod), delivery_method (internal, external).
+Étapes :
+
+Valider que tous les champs obligatoires sont non vides, que l’email est au bon format, que le téléphone suit un pattern international.
+
+Vérifier dans la table Supabase products que chaque product_id existe et que la quantité demandée est disponible (stock >= quantité).
+
+Détecter les patterns frauduleux : si le montant total > 1000 EUR OU si le pays de l’adresse IP d’appel ne correspond pas au pays de livraison (utiliser un service GeoIP), alors attribuer un indicateur risk_score: high.
+
+Insérer la commande dans la table orders avec statut pending (ou fraud_review si risque élevé) et retourner un order_id au front-end.
+
+En cas d’échec de validation, retourner un message d’erreur structuré avec les champs en défaut.
+Utilise les nœuds n8n : Webhook, Function, Supabase, HTTP Request (GeoIP si nécessaire), IF.
+
+2. Module « Gestion du paiement en ligne (carte/PayPal) »
+Prompt :
+
+Crée un sous-workflow n8n Payment_Webhook_Handler déclenché par un webhook Stripe/PayPal. Il reçoit l’événement checkout.session.completed (ou équivalent).
+Étapes :
+
+Extraire l’order_id depuis les métadonnées de la session de paiement.
+
+Vérifier la signature du webhook pour authentifier l’appel.
+
+Mettre à jour la commande dans Supabase : payment_status = paid, status = paid.
+
+Si le paiement échoue (événement payment_failed), passer le statut à payment_failed et déclencher une notification WhatsApp au client pour réessayer.
+Inclure les nœuds : Webhook, Function, Supabase, Twilio.
+
+3. Module « Confirmation commande en contre-remboursement »
+Prompt :
+
+Construis un workflow n8n COD_Confirmation qui se déclenche après l’insertion d’une commande avec payment_method = cod.
+Étapes :
+
+Générer un token unique et un lien de confirmation (ex. https://monsite.com/confirm?token=xxx).
+
+Envoyer un message WhatsApp via Twilio et un email SMTP au client avec le lien, en précisant un délai (ex. 2 heures).
+
+Exposer un webhook GET /confirm/:token qui, lorsqu’il est appelé, passe le statut de la commande à confirmed_cod et déclenche la suite (allocation stock).
+
+Mettre en place un nœud Wait de 2h : si le token n’a pas été utilisé, annuler la commande (statut = cancelled_by_timeout) et libérer le stock réservé.
+Points d’attention : gestion concurrente (token unique, jeton invalidé après usage).
+
+4. Module « Allocation du stock et mise à jour »
+Prompt :
+
+Développe un sous-workflow Stock_Allocation qui est appelé dès qu’une commande passe au statut nécessitant la réservation définitive (après paiement validé ou confirmation COD).
+Input : order_id.
+Étapes :
+
+Récupérer les articles de la commande.
+
+Pour chaque article, dans une transaction Supabase SQL : décrémenter le champ stock de la table products de la quantité commandée, mais seulement si le stock actuel ≥ quantité (condition atomique).
+
+En cas d’échec (stock devenu insuffisant entre-temps), lever une erreur, mettre la commande en statut stock_insufficient et notifier le client et l’admin.
+
+Si succès, mettre à jour le statut de la commande à preparing.
+Utiliser le nœud Supabase avec des appels SQL personnalisés pour garantir l’atomicité.
+
+5. Module « Affectation livraison interne / externe »
+Prompt :
+
+Crée un workflow Delivery_Assignment déclenché lorsque la commande est en statut preparing.
+Logique :
+
+Si delivery_method = internal :
+
+Interroger la table couriers dont le statut est available et dont la zone géographique couvre l’adresse de livraison (utiliser une distance ou un code postal).
+Si un livreur est trouvé, l’assigner (courier_id dans orders), passer son statut à busy, envoyer une notification WhatsApp au livreur avec les détails de la commande.
+Si aucun livreur disponible, mettre la commande en awaiting_courier, notifier l’admin par email et envoyer un message au client indiquant un délai.
+Si delivery_method = external :
+
+Générer un fichier/exporter les informations (JSON) vers le système externe via HTTP Request ou envoyer un email au prestataire avec les données formatées.
+Passer le statut à shipped_external.
+Inclure des nœuds IF, Switch, Supabase, Twilio, Email.
+6. Module « Suivi livraison en direct (interne) »
+Prompt :
+
+Construis un workflow Live_Tracking avec deux parties :
+
+Ingestion de position : un webhook POST /location-update sécurisé (clé API) recevant order_id, latitude, longitude, timestamp. Le livreur (app mobile) appelle cet endpoint. Insertion dans une table delivery_tracking.
+
+Consultation client : un webhook GET /track/:order_id qui retourne la dernière position connue. Le front-end de suivi du client interroge cet endpoint.
+
+En bonus, si le livreur est à moins de 1 km du client, envoyer automatiquement un WhatsApp au client “Votre livreur approche !”.
+Utiliser des nœuds Webhook, Supabase, Twilio, Function (calcul de distance).
+
+7. Module « Gestion des annulations et remboursements »
+Prompt :
+
+Développe un workflow Order_Cancellation déclenché par un webhook interne (depuis le chatbot ou une action admin) avec order_id et reason.
+Règles :
+
+Annulation autorisée uniquement si le statut de la commande est parmi pending, fraud_review, confirmed_cod, stock_insufficient, preparing.
+
+Si le paiement a déjà été capturé (paid), appeler l’API de la passerelle pour rembourser totalement.
+
+Restaurer le stock : incrémenter chaque article de la quantité.
+
+Si un livreur interne était assigné, libérer le livreur (statut available).
+
+Mettre le statut de la commande à cancelled et enregistrer un historique.
+
+Notifier le client (WhatsApp/email) et l’admin.
+Intégration avec Stripe/PayPal pour le remboursement.
+
+8. Module « Chatbot intelligent (Ollama) et routage »
+Prompt :
+
+Crée un workflow Chatbot_Handler qui reçoit les messages WhatsApp via Twilio (webhook entrant).
+Étapes :
+
+Si le message provient d’un numéro inconnu, demander l’order_id ou l’email pour identifier le client.
+
+Une fois le client identifié, envoyer le message à Ollama (HTTP Request) avec un prompt contextuel incluant l’historique récent des conversations, le statut actuel de la commande, et les actions possibles (“suivi”, “annuler”, “modifier adresse”, “parler à un humain”).
+
+Analyser la réponse d’Ollama pour déterminer l’intention.
+
+Si l’intention est “track”, interroger le suivi et répondre avec le statut/position.
+
+Si “cancel”, déclencher le sous-workflow d’annulation (via webhook n8n) et informer le client.
+
+Si “modify_address”, vérifier si la commande n’est pas encore expédiée, mettre à jour l’adresse dans orders, enregistrer l’historique, avertir le livreur si déjà assigné.
+
+Si “human” ou insatisfaction, envoyer un email à l’admin et répondre au client qu’un humain va le contacter.
+
+Si l’intention n’est pas reconnue, demander de reformuler.
+Utiliser les nœuds : Webhook Twilio, Supabase, HTTP Request (Ollama), Switch, exécution de sous-workflows.
+
+9. Module « Notifications et alertes administrateur »
+Prompt :
+
+Construis un workflow utilitaire Admin_Alerts qui peut être appelé depuis n’importe quel autre workflow avec un payload : type (fraud, payment_failed, stock_critical, no_courier, complaint), order_id, message.
+Selon le type, envoyer un email structuré à l’adresse admin configurée, avec un résumé de la situation et un lien direct vers la commande dans l’interface d’administration.
+Consigner l’alerte dans une table admin_alerts pour traçabilité.
+Ce workflow est purement interne, pas de webhook direct.
+
+10. Module « Reporting quotidien »
+Prompt :
+
+Crée un workflow Daily_Report planifié (tous les jours à 7h UTC).
+Il interroge Supabase pour :
+
+Nombre de commandes créées la veille, par statut final.
+
+Chiffre d’affaires total des commandes payées.
+
+Taux de conversion (commandes annulées vs total).
+
+Délai moyen entre commande et expédition.
+
+Nombre d’incidents (fraude, échec de stock).
+Formate le tout dans un email envoyé à l’admin, avec possibilité d’attacher un CSV.
+Utilise les nœuds : Schedule, Supabase, Function, Email.
